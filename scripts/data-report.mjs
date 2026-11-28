@@ -290,7 +290,8 @@ if (who.startsWith('monitor')) {
     const line = r.chat_id && has('chat') ? one('SELECT name, text, at FROM chat WHERE id = ?', r.chat_id) : null;
     return { id: r.id, by: r.reporter_id ? nm.get(r.reporter_id) ?? String(r.reporter_id) : r.reporter_key, target: r.target, reason: r.reason, resolved: !!r.resolved, at: t(r.at), chatLine: line ? { name: line.name, text: line.text, at: t(line.at) } : null };
   });
-  if (has('chat')) {
+  if (who.includes('errors')) { delete m.chat; delete m.feedback; delete m.reports; }
+  if (has('chat') && !who.includes('errors')) {
     m.chatCount = one('SELECT COUNT(*) n FROM chat WHERE at >= ?', since).n;
     m.chatters = all('SELECT name, COUNT(*) n FROM chat WHERE at >= ? GROUP BY name ORDER BY n DESC LIMIT 25', since);
     m.chat = all('SELECT name, text, at FROM chat WHERE at >= ? ORDER BY at DESC LIMIT 600', since).reverse().map((r) => ({ name: r.name, text: String(r.text).slice(0, 300), at: t(r.at) }));
@@ -298,7 +299,7 @@ if (who.startsWith('monitor')) {
   if (has('mod_actions')) m.modActions = all('SELECT by_name, action, target, detail, at FROM mod_actions WHERE at >= ? ORDER BY at', since).map((r) => ({ ...r, at: t(r.at) }));
   if (has('bans')) m.bans = all('SELECT kind, reason, at, until FROM bans WHERE at >= ? ORDER BY at', since).map((r) => ({ kind: r.kind, reason: r.reason, at: t(r.at), until: r.until ? t(r.until) : null }));
   if (has('flags')) m.flags = all('SELECT name, kind, SUM(count) n, COUNT(*) rows, MAX(at) last FROM flags WHERE at >= ? GROUP BY name, kind ORDER BY n DESC LIMIT 40', since).map((r) => ({ ...r, last: t(r.last) }));
-  if (has('errors')) m.errors = all('SELECT source, message, count, first_at, last_at FROM errors WHERE last_at >= ? ORDER BY count DESC LIMIT 30', since).map((r) => ({ source: r.source, message: String(r.message).slice(0, 200), count: r.count, first: t(r.first_at), last: t(r.last_at) }));
+  if (has('errors')) m.errors = all('SELECT source, message, stack, count, first_at, last_at FROM errors WHERE last_at >= ? ORDER BY count DESC LIMIT 30', since).map((r) => ({ source: r.source, message: String(r.message).slice(0, 200), stack: String(r.stack).split('\n').slice(0, 8).join(' | ').slice(0, 900), count: r.count, first: t(r.first_at), last: t(r.last_at) }));
 }
 console.log('REPORT_JSON_START');
 console.log(JSON.stringify(out, null, 1));

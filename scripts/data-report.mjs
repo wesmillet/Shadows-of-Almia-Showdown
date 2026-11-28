@@ -265,6 +265,41 @@ if (who === 'keeps_audit' && has('collection_log') && has('pc')) {
   }
   out.keepsAuditSummary = { keeps: out.keepsAudit.length, withMovedOut: out.keepsAudit.filter((x) => x.movedOut.length).length, legendFlag: out.keepsAudit.filter((x) => x.legend).length };
 }
+
+// What happened while the owner was away: MONITOR_<days> (default 7). Feedback, player reports with
+// the reported chat line, public chat, moderation, flags, new accounts and server errors. Never reads
+// passwords, tokens, emails, IPs or private messages.
+if (who.startsWith('monitor')) {
+  const days = Math.min(30, Number(who.split('_')[1]) || 7);
+  const since = Date.now() - days * 86400000;
+  const t = (ms) => new Date(Number(ms)).toISOString().slice(0, 16);
+  const nm = new Map(has('users') ? all('SELECT id, username FROM users').map((u) => [u.id, u.username]) : []);
+  const m = (out.monitor = { days, since: t(since) });
+  if (has('users')) {
+    m.newAccounts = one('SELECT COUNT(*) n FROM users WHERE created_at >= ?', since).n;
+    m.accountsByDay = all("SELECT date(created_at/1000,'unixepoch') d, COUNT(*) n FROM users WHERE created_at >= ? GROUP BY d ORDER BY d", since);
+    m.bannedOrMuted = { banned: one('SELECT COUNT(*) n FROM users WHERE banned = 1').n, mutedNow: one('SELECT COUNT(*) n FROM users WHERE muted_until > ?', Date.now()).n };
+  }
+  if (has('match_log_players') && has('match_log')) {
+    const cols = all('PRAGMA table_info(match_log)').map((c) => c.name);
+    const at = cols.includes('ended_at') ? 'ended_at' : cols.includes('at') ? 'at' : null;
+    if (at) m.matchesByDay = all(`SELECT date(${at}/1000,'unixepoch') d, COUNT(*) n FROM match_log WHERE ${at} >= ? GROUP BY d ORDER BY d`, since);
+  }
+  if (has('feedback')) m.feedback = all('SELECT id, name, kind, status, text, build, at FROM feedback WHERE at >= ? ORDER BY at', since).map((r) => ({ ...r, text: String(r.text).slice(0, 600), at: t(r.at) }));
+  if (has('reports')) m.reports = all('SELECT id, reporter_id, reporter_key, target, reason, chat_id, resolved, at FROM reports WHERE at >= ? OR resolved = 0 ORDER BY at', since).map((r) => {
+    const line = r.chat_id && has('chat') ? one('SELECT name, text, at FROM chat WHERE id = ?', r.chat_id) : null;
+    return { id: r.id, by: r.reporter_id ? nm.get(r.reporter_id) ?? String(r.reporter_id) : r.reporter_key, target: r.target, reason: r.reason, resolved: !!r.resolved, at: t(r.at), chatLine: line ? { name: line.name, text: line.text, at: t(line.at) } : null };
+  });
+  if (has('chat')) {
+    m.chatCount = one('SELECT COUNT(*) n FROM chat WHERE at >= ?', since).n;
+    m.chatters = all('SELECT name, COUNT(*) n FROM chat WHERE at >= ? GROUP BY name ORDER BY n DESC LIMIT 25', since);
+    m.chat = all('SELECT name, text, at FROM chat WHERE at >= ? ORDER BY at DESC LIMIT 600', since).reverse().map((r) => ({ name: r.name, text: String(r.text).slice(0, 300), at: t(r.at) }));
+  }
+  if (has('mod_actions')) m.modActions = all('SELECT by_name, action, target, detail, at FROM mod_actions WHERE at >= ? ORDER BY at', since).map((r) => ({ ...r, at: t(r.at) }));
+  if (has('bans')) m.bans = all('SELECT kind, reason, at, until FROM bans WHERE at >= ? ORDER BY at', since).map((r) => ({ kind: r.kind, reason: r.reason, at: t(r.at), until: r.until ? t(r.until) : null }));
+  if (has('flags')) m.flags = all('SELECT name, kind, SUM(count) n, COUNT(*) rows, MAX(at) last FROM flags WHERE at >= ? GROUP BY name, kind ORDER BY n DESC LIMIT 40', since).map((r) => ({ ...r, last: t(r.last) }));
+  if (has('errors')) m.errors = all('SELECT source, message, count, first_at, last_at FROM errors WHERE last_at >= ? ORDER BY count DESC LIMIT 30', since).map((r) => ({ source: r.source, message: String(r.message).slice(0, 200), count: r.count, first: t(r.first_at), last: t(r.last_at) }));
+}
 console.log('REPORT_JSON_START');
 console.log(JSON.stringify(out, null, 1));
 console.log('REPORT_JSON_END');

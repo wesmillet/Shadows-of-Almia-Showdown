@@ -292,13 +292,16 @@ export class StevenChallenge {
   }
 
   /**
-   * His Skarmory while he rides it: it faces where he faces and flaps (the match only does this for
+   * His Skarmory while he rides it: the two face front and it flaps (the match only does this for
    * the player's own mount; a stowed Pokémon is not stepped).
    */
   private stepMount(dt: number): void {
     const mt = this.host?.mount;
     if (!mt) return;
-    mt.mon.dir = (this.host as Trainer).dir;
+    // Riding, the two are one sprite: Steven on his Skarmory, always facing front (it looked wrong
+    // turned through the other directions).
+    (this.host as Trainer).dir = 0;
+    mt.mon.dir = 0;
     mt.mon.anim.dir = mt.mon.dir;
     if (mt.mon.anim.action !== 'Walk') mt.mon.anim.play('Walk');
     mt.mon.anim.update(dt);

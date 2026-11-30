@@ -109,6 +109,9 @@ export function sceneSeconds(): { arrive: number; depart: number; sweep: number 
 }
 
 /** The arrival's beats (seconds into 'arrive'). */
+/** His Skarmory's size on the island (it carries him); back to normal in the stadium. */
+const SKARMORY_SIZE = 1.5;
+
 export const ARRIVE = { flyFrom: 0.4, flyTo: 3.0, land: 3.4, walkTo: 4.0, talk: 4.1 } as const;
 
 export function stevenConfig(): StevenConfig {
@@ -141,6 +144,8 @@ export class StevenChallenge {
   /** His flight in: from (sx, sy), from the side `side` (-1 west, 1 east). */
   private from: { x: number; y: number; side: number } | null = null;
   private landed = false;
+  /** Where his Skarmory stands beside him once he is off it. */
+  private perch: { x: number; y: number } | null = null;
 
   constructor(private readonly m: Match) {}
 
@@ -219,9 +224,13 @@ export class StevenChallenge {
       mon.x = mon.px = host.x;
       mon.y = mon.py = host.y;
     }
+    // Big enough to carry him, the same size on and off (the screen draws a mount no bigger).
+    const sk = this.skarmory();
+    if (sk) sk.grown = SKARMORY_SIZE;
     this.mountUp(7);
     m.trainers.push(host);
     this.landed = false;
+    this.perch = null;
     this.setState('arrive');
     m.withSeat(p, () => m.battle.events.push({ type: 'steven', stage: 'arrive' }));
   }
@@ -240,7 +249,7 @@ export class StevenChallenge {
   /** A spot about three tiles from the winner where he and his Skarmory can stand. */
   private findMeet(p: Trainer): { x: number; y: number } {
     const g = this.m.ground;
-    const ok = (x: number, y: number) => canStand(g, x, y, 0.3) && canStand(g, x + 1.3, y + 0.1, 0.3) && canStand(g, x - 1.3, y + 0.1, 0.3);
+    const ok = (x: number, y: number) => canStand(g, x, y, 0.3) && canStand(g, x + 1.7, y + 0.1, 0.3) && canStand(g, x - 1.7, y + 0.1, 0.3);
     for (const r of [3.2, 2.4, 4.2, 1.8, 5.5]) {
       for (const a of [-90, -60, -120, -30, -150, 0, 180, 30, 150, 60, 120, 90]) {
         const x = p.x + Math.cos((a * Math.PI) / 180) * r;
@@ -293,6 +302,21 @@ export class StevenChallenge {
     mt.mon.anim.dir = mt.mon.dir;
     if (mt.mon.anim.action !== 'Walk') mt.mon.anim.play('Walk');
     mt.mon.anim.update(dt);
+  }
+
+  /** Off it, his Skarmory stands still beside him, facing the winner (not wandering like a party Pokémon). */
+  private holdPerch(): void {
+    const sk = this.skarmory();
+    const at = this.perch;
+    const p = this.who;
+    if (!sk || !at || !p || this.host?.mount || sk.stowed) return;
+    sk.x = sk.px = at.x;
+    sk.y = sk.py = at.y;
+    sk.target = null;
+    sk.moving = false;
+    sk.dir = dirFromVector(p.x - sk.x, p.y - sk.y, sk.dir);
+    sk.anim.dir = sk.dir;
+    if (sk.anim.action !== 'Idle') sk.anim.play('Idle');
   }
 
   /** The winner stays where they were, facing him. */
@@ -362,8 +386,9 @@ export class StevenChallenge {
     if (sk) {
       const side = (this.from?.side ?? 1) as number;
       sk.stowed = false;
-      sk.x = sk.px = meet.x + side * 1.3;
+      sk.x = sk.px = meet.x + side * 1.7;
       sk.y = sk.py = meet.y + 0.1;
+      this.perch = { x: sk.x, y: sk.y };
       sk.moving = false;
       sk.target = null;
       sk.behavior = 'passive';
@@ -419,8 +444,9 @@ export class StevenChallenge {
     if (this.state === 'none' || this.state === 'done') return;
     this.t += dt;
     this.stepScene(dt);
-    // After he has moved and turned: his Skarmory faces where he faces.
+    // After he has moved and turned: his Skarmory faces where he faces (or, off it, stands by).
     this.stepMount(dt);
+    if (STEVEN_SCENE.has(this.state)) this.holdPerch();
   }
 
   private stepScene(_dt: number): void {
@@ -542,6 +568,7 @@ export class StevenChallenge {
     host.moving = false;
     for (const mon of host.party) {
       m.battle.interrupt(mon);
+      mon.grown = 1;
       mon.stowed = true;
       mon.target = null;
       mon.moving = false;

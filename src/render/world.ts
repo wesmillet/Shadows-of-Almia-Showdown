@@ -254,15 +254,19 @@ function drawRider(view: View, t: Trainer, f: { image: CanvasImageSource; sx: nu
   const ctx = view.ctx;
   const mt = t.mount as { mon: Mon; fly: boolean; lift?: number };
   const mon = mt.mon;
-  const rules = (CONFIG.riding.mounts as Record<string, { seat: number; seatDown?: number; seatUp?: number; back: number; scale?: number; seats?: number[][] }>)[mon.dex.replace(/-shiny$/, '')] ?? { seat: 0.55, back: 0.1 };
+  const mounts = CONFIG.riding.mounts as Record<string, { seat: number; seatDown?: number; seatUp?: number; back: number; scale?: number; seats?: number[][]; behind?: number[] }>;
+  // A form rides like its base Pokémon (Steven's Glacier Skarmory, the rare all-forms version).
+  const rules = mounts[mon.dex.replace(/-shiny$/, '')] ?? mounts[mon.dex.split('-')[0] as string] ?? { seat: 0.55, back: 0.1 };
   const mul = rules.scale ?? 1;
   const ms = view.spriteScale * monScale(mon) * mul;
   const lift = mt.fly ? (mt.lift ?? CONFIG.riding.flyLift) + Math.sin(performance.now() / 380) * 0.08 : 0;
   // Shadow on the ground under the mount (wider than a trainer's).
   drawSoftShadow(view, sx, sy, Math.max(0.45, bodyRadius(mon.species) * (mt.fly ? 1.1 : 1.3)), mt.fly ? 0.22 : 0.3);
   // Drawn under the rider's own point: the mount's position (online, synced on its own) used to
-  // trail the trainer, so the two drifted apart while moving.
-  drawMon(view, mon, alpha, lift, mul, { x: sx, y: sy });
+  // trail the trainer, so the two drifted apart while moving. Facing the camera with its head up
+  // in front (Skarmory: rules.behind), the rider is drawn first, behind the head.
+  const behind = rules.behind?.includes(t.dir) ?? false;
+  if (!behind) drawMon(view, mon, alpha, lift, mul, { x: sx, y: sy });
   // The seat: up the body, and back toward the tail when seen side on.
   const [bw, bh] = mon.species.body;
   const dirv = DIR_VECTORS[t.dir] as { x: number; y: number };
@@ -290,6 +294,7 @@ function drawRider(view: View, t: Trainer, f: { image: CanvasImageSource; sx: nu
     ctx.drawImage(f.image, f.sx, f.sy + top, f.w, crop - top, 0, 0, dw, dh);
     ctx.restore();
   } else ctx.drawImage(f.image, f.sx, f.sy + top, f.w, crop - top, dx, dy, dw, dh);
+  if (behind) drawMon(view, mon, alpha, lift, mul, { x: sx, y: sy });
 }
 
 /** Draws an overworld frame with its feet at (sx, sy), mirrored when the manifest says so. */

@@ -444,6 +444,16 @@ export class MirrorMatch {
       mon.anim.dir = mon.dir;
       if (mon.status !== 'freeze') mon.anim.update(dt);
     }
+    // Ridden Pokémon (in their balls as far as the match goes): they face their rider's way and
+    // keep flapping or walking (Steven's Skarmory, another player's Flygon).
+    for (const t of m.allTrainers) {
+      const mt = t.mount;
+      if (!mt?.mon?.anim || !mt.mon.stowed) continue;
+      mt.mon.dir = t.dir;
+      mt.mon.anim.dir = t.dir;
+      if (mt.mon.anim.action !== 'Walk' && (mt.fly || t.moving)) mt.mon.anim.play('Walk');
+      mt.mon.anim.update(dt);
+    }
     this.releaseEvents(dt);
     m.battle.stepFainting(dt);
     // Ground items bob on their own (the server sends their timer once).

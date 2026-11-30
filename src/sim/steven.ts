@@ -279,8 +279,20 @@ export class StevenChallenge {
       if (lift !== null) mt.lift = lift;
       mt.mon.x = mt.mon.px = x;
       mt.mon.y = mt.mon.py = y;
-      mt.mon.dir = host.dir;
     }
+  }
+
+  /**
+   * His Skarmory while he rides it: it faces where he faces and flaps (the match only does this for
+   * the player's own mount; a stowed Pokémon is not stepped).
+   */
+  private stepMount(dt: number): void {
+    const mt = this.host?.mount;
+    if (!mt) return;
+    mt.mon.dir = (this.host as Trainer).dir;
+    mt.mon.anim.dir = mt.mon.dir;
+    if (mt.mon.anim.action !== 'Walk') mt.mon.anim.play('Walk');
+    mt.mon.anim.update(dt);
   }
 
   /** The winner stays where they were, facing him. */
@@ -311,10 +323,13 @@ export class StevenChallenge {
       const e = ease(u);
       const bend = Math.sin(Math.PI * Math.min(1, Math.max(0, u))) * 2.2;
       this.glide(from.x + (meet.x - from.x) * e, from.y + (meet.y - from.y) * e + bend, 7 + (fly - 7) * e);
+      // Facing the way it flies (not the curve's wobble), turning to the winner for the last stretch.
+      host.dir = u < 0.75 ? dirFromVector(meet.x - from.x, meet.y - from.y, host.dir) : dirFromVector(p.x - host.x, p.y - host.y, host.dir);
     } else if (t < ARRIVE.land) {
-      // Settling: down to the ground.
+      // Settling: down to the ground, facing the winner.
       const u = (t - ARRIVE.flyTo) / (ARRIVE.land - ARRIVE.flyTo);
       this.glide(meet.x, meet.y, fly * (1 - ease(u)));
+      host.dir = dirFromVector(p.x - host.x, p.y - host.y, host.dir);
     } else if (!this.landed) {
       this.landed = true;
       this.touchDown();
@@ -402,8 +417,14 @@ export class StevenChallenge {
 
   step(dt: number): void {
     if (this.state === 'none' || this.state === 'done') return;
-    const c = stevenConfig();
     this.t += dt;
+    this.stepScene(dt);
+    // After he has moved and turned: his Skarmory faces where he faces.
+    this.stepMount(dt);
+  }
+
+  private stepScene(_dt: number): void {
+    const c = stevenConfig();
     const m = this.m;
     const p = this.who;
     if (!p) return;

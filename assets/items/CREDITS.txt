@@ -24,3 +24,7 @@ bag-balls/<kind>-ball.png: 30x30 bag icons for every ball, from the PokeAPI spri
 (https://github.com/PokeAPI/sprites, sprites/items/). Shown in the bag; the overworld ball
 sprites in balls/ stay for balls on the ground and in flight. Pokemon item art by Game Freak /
 The Pokemon Company / Nintendo; non-commercial fan use only.
+
+ss-ticket.png: the S.S. Ticket bag icon (30x30) from the PokeAPI sprites repository
+(https://github.com/PokeAPI/sprites, sprites/items/ss-ticket.png), centred on a 32x32 canvas.
+Pokemon item art by Game Freak / The Pokemon Company / Nintendo; non-commercial fan use only.

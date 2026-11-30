@@ -2061,7 +2061,7 @@ export class MatchScreen implements Screen {
       case 'form-start': {
         const m = this.match.steven;
         const form = SPECIES.get(m.ace?.aceForm?.to ?? ev.mon.aceForm?.to ?? '')?.name ?? 'its true form';
-        this.say(`Steven: "${ev.mon.name}, it's time. Show them ${form === ev.mon.name ? 'everything' : 'your true form'}!"`, 3.2);
+        this.say(`Steven: "${ev.mon.name}, it's time. ${form === ev.mon.name ? "Let's show them everything we've got" : "Let's show them what you're truly made of"}!"`, 3.2);
         this.playFx(EXTRA_FX.evolve, { x: ev.mon.x, y: ev.mon.y, lift: 0.5, scale: 3.4, fps: 10 });
         this.shake = Math.max(this.shake, 0.5);
         break;
@@ -3327,10 +3327,12 @@ export class MatchScreen implements Screen {
 
   /** What he says, by state and time. */
   private stevenLine(state: string, t: number): { text: string; from: number } | null {
-    if (state === 'arrive' && t >= ARRIVE.talk) return { text: "That was a remarkable win. I've been watching every battle on this island.", from: ARRIVE.talk };
-    if (state === 'invite') return { text: "I'm Steven, Champion of Hoenn. Will you battle me in my stadium?", from: 0 };
-    if (state === 'depart') return { text: "Wonderful! Follow me. I'll be waiting for you.", from: 0 };
-    if (state === 'leave') return { text: 'Another time, then. Congratulations on your win!', from: 0 };
+    // In his voice: calm, friendly, a rare-stone collector, and as Champion all about the bond
+    // between a trainer and their Pokémon.
+    if (state === 'arrive' && t >= ARRIVE.talk) return { text: "Sorry to drop in on you like that! I came to this island hunting for rare stones, but I couldn't take my eyes off your battles.", from: ARRIVE.talk };
+    if (state === 'invite') return { text: "I'm Steven, Hoenn's Champion. I'd like to see how strong the bond between you and your Pokémon really is. Will you battle me?", from: 0 };
+    if (state === 'depart') return { text: "Wonderful! My stadium isn't far. When we get there, hold nothing back.", from: 0 };
+    if (state === 'leave') return { text: "No problem at all. Whenever you're ready, I'll be waiting. Congratulations on your win!", from: 0 };
     return null;
   }
 

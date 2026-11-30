@@ -186,9 +186,9 @@ export function drawResult(v: View, st: StevenChallenge, won: boolean, t: number
   if (won && st.prize) {
     const name = SPECIES.get(st.prize.dex)?.name ?? st.prize.name;
     label(h, `${name} was sent to your PC!`, W / 2, y + bh / 2 + 36 * s, 20 * s, GOLD, 'center');
-    label(h, 'Steven: "You and your Pokémon are something special."', W / 2, y + bh / 2 + 62 * s, 13 * s, '#e6ecf5', 'center');
+    label(h, 'Steven: "Your bond with your Pokémon shines brighter than any stone I\'ve found."', W / 2, y + bh / 2 + 62 * s, 13 * s, '#e6ecf5', 'center');
   } else {
-    label(h, 'Steven: "A fine battle. Come back stronger, and we will go again."', W / 2, y + bh / 2 + 36 * s, 14 * s, '#e6ecf5', 'center');
+    label(h, 'Steven: "That was a great battle. Keep training together, and come find me again."', W / 2, y + bh / 2 + 36 * s, 14 * s, '#e6ecf5', 'center');
     label(h, 'Your team was patched up. Your win still counts.', W / 2, y + bh / 2 + 60 * s, 12 * s, STEEL_LIGHT, 'center');
   }
   h.restore();
@@ -216,10 +216,24 @@ export function drawDialogue(v: View, text: string, chars: number, time: number,
   const h = v.hud;
   const s = v.baseScale;
   const W = Math.min(v.width - 32 * s, 860 * s) - choiceSpace;
-  const H = 96 * s;
   const x = (v.width - W - choiceSpace) / 2;
-  const y = v.height - H - Math.max(18 * s, v.height * 0.11 * 0.35);
+  // The whole line wrapped first, so the box fits it before it is typed out (and never cuts it off).
   h.save();
+  h.font = uiFont(20 * s);
+  const lines: string[] = [];
+  let cur = '';
+  const maxW = W - 48 * s;
+  for (const w of text.split(' ')) {
+    const tryLine = cur ? `${cur} ${w}` : w;
+    if (h.measureText(tryLine).width > maxW && cur) {
+      lines.push(cur);
+      cur = w;
+    } else cur = tryLine;
+  }
+  if (cur) lines.push(cur);
+  const lineH = 30 * s;
+  const H = Math.max(96 * s, 36 * s + lines.length * lineH);
+  const y = v.height - H - Math.max(18 * s, v.height * 0.11 * 0.35);
   // The box: white with a steel border, as in the games.
   h.fillStyle = 'rgba(248,250,255,0.97)';
   h.beginPath();
@@ -244,25 +258,17 @@ export function drawDialogue(v: View, text: string, chars: number, time: number,
   h.textBaseline = 'middle';
   h.fillStyle = '#ffffff';
   h.fillText('STEVEN', x + 18 * s + tw / 2, y - 8 * s);
-  // The words, wrapped, typed out.
-  const shown = text.slice(0, Math.max(0, Math.floor(chars)));
+  // The words, typed out line by line.
   h.font = uiFont(20 * s);
   h.textAlign = 'left';
   h.textBaseline = 'alphabetic';
   h.fillStyle = '#1b2433';
-  const words = shown.split(' ');
-  const lines: string[] = [];
-  let cur = '';
-  const maxW = W - 48 * s;
-  for (const w of words) {
-    const tryLine = cur ? `${cur} ${w}` : w;
-    if (h.measureText(tryLine).width > maxW && cur) {
-      lines.push(cur);
-      cur = w;
-    } else cur = tryLine;
-  }
-  if (cur) lines.push(cur);
-  lines.slice(0, 2).forEach((ln, i) => h.fillText(ln, x + 24 * s, y + 40 * s + i * 30 * s));
+  let left = Math.max(0, Math.floor(chars));
+  lines.forEach((ln, i) => {
+    if (left <= 0) return;
+    h.fillText(ln.slice(0, left), x + 24 * s, y + 40 * s + i * lineH);
+    left -= ln.length + 1;
+  });
   // Done typing: a little arrow bobs in the corner.
   if (chars >= text.length) {
     const by = y + H - 16 * s + Math.sin(time * 6) * 2 * s;

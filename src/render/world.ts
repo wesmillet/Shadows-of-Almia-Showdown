@@ -279,9 +279,10 @@ function drawRider(view: View, t: Trainer, f: { image: CanvasImageSource; sx: nu
   const back = own ? (own[1] as number) : rules.back;
   const seatX = sx - Math.sign(dirv.x) * back * bw * ms;
   const seatY = sy - lift * view.pxPerTile - seat * bh * ms;
-  // Hips at the seat: draw the top 62% of the trainer frame.
+  // Hips at the seat: draw the top 62% of the trainer frame, from its very top row (Steven's hair
+  // reaches it; it was trimmed by 3%).
   const crop = Math.round(f.footY * 0.62);
-  const top = f.footY - Math.round(f.footY * 0.97);
+  const top = 0;
   const dw = f.w * s;
   const dh = (crop - top) * s;
   const dx = Math.round(seatX - dw / 2);

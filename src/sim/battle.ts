@@ -76,7 +76,7 @@ export type BattleEvent =
   | { type: 'released'; mon: Mon }
   | { type: 'extracted'; mon: Mon; via: 'win' | 'voucher' | 'steven' }
   /** Steven (src/sim/steven.ts): his invitation, the stadium intro, and how it ended. */
-  | { type: 'steven'; stage: 'invite' | 'intro' | 'won' | 'lost' }
+  | { type: 'steven'; stage: 'arrive' | 'invite' | 'intro' | 'won' | 'lost' }
   /** Steven's ace begins its limited form change. */
   | { type: 'form-start'; mon: Mon }
   | { type: 'duel-start'; duel: Duel }

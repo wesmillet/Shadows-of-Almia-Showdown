@@ -113,6 +113,14 @@
       "desc": "From full HP, holder survives one knockout blow with 1 HP (used up)"
     },
     {
+      "id": "ss-ticket",
+      "name": "S.S. Anne Ticket",
+      "short": "Ticket",
+      "kind": "charm",
+      "stack": 1,
+      "desc": "Win the match with it in your bag and Champion Steven comes to challenge you (used up when you accept)"
+    },
+    {
       "id": "storm-mask",
       "name": "Storm Mask",
       "short": "Mask",

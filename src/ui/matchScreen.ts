@@ -32,8 +32,8 @@ import { lineOwned } from '../sim/starters';
 import { Beam, drawPointLight, ImpactBurst, Projectile, RingPulse, ShardBurst, SpriteStripVisual, StatusCloud, VfxLayer, type MoveVisual } from '../vfx/visuals';
 import { drawInfoBar, Hud, type HudState } from './hud';
 import { extractToPc } from '../pc';
-import { drawIntro as drawStevenIntro, drawInvite as drawStevenInvite, drawResult as drawStevenResult, type Rect as StevenRect } from './stevenHud';
-import { stevenConfig } from '../sim/steven';
+import { choiceWidth as stevenChoiceWidth, drawChoice as drawStevenChoice, drawDialogue as drawStevenDialogue, drawIntro as drawStevenIntro, drawLetterbox, drawResult as drawStevenResult, drawWash, type Rect as StevenRect } from './stevenHud';
+import { ARRIVE, sceneSeconds, STEVEN_SCENE, stevenConfig } from '../sim/steven';
 import type { PixelUi } from './pixelUi';
 import { ItemIcons } from '../sprites/itemIcons';
 import { BALL_LIST, ITEMS, type BallKind } from '../sim/items';
@@ -323,6 +323,11 @@ export class MatchScreen implements Screen {
     // Steven's invitation owns the input until it is answered (src/sim/steven.ts).
     if (this.stevenInviteOpen()) {
       this.handleStevenInput(input);
+      return;
+    }
+    // The rest of his scene (flying in, taking off): nothing to do but watch.
+    if (this.stevenSceneMine()) {
+      input.takeClicks();
       return;
     }
     // Wiped out and waiting to respawn: nothing to do but wait.
@@ -3071,6 +3076,10 @@ export class MatchScreen implements Screen {
     // ends) is on screen, never closer than a normal battle.
     // Steven's intro: the whole stadium field, as for its battle.
     const stIntro = this.match.steven.state === 'intro' && this.match.steven.inStadium(p) ? this.match.stadium : null;
+    const clock = this.stevenTick(frameDt);
+    // His scene on the island: the camera closes in on the winner and the spot he lands.
+    const scene = this.stevenSceneFrame();
+    if (scene) targetZoom = Math.max(CONFIG.duel.zoom, 1.3);
     if ((fighting && duel.bounds) || stIntro) {
       const b = (stIntro ? stIntro.field : duel?.bounds) as { x0: number; y0: number; x1: number; y1: number };
       const perTile = v.pxPerTile / v.zoom;
@@ -3078,6 +3087,13 @@ export class MatchScreen implements Screen {
       const pad = stIntro || duel?.stadium ? [0, 1] : [3, 5];
       const fit = Math.min(v.width / ((b.x1 - b.x0 + (pad[0] as number)) * perTile), v.height / ((b.y1 - b.y0 + (pad[1] as number)) * perTile));
       targetZoom = Math.max(0.55, Math.min(CONFIG.duel.zoom, fit));
+      // The intro opens on the stands and sweeps down to the field.
+      const sweep = sceneSeconds().sweep;
+      if (stIntro && clock < sweep) {
+        const e = 1 - (1 - Math.min(1, clock / sweep)) ** 3;
+        targetZoom = 1.3 + (targetZoom - 1.3) * e;
+        v.zoom = targetZoom;
+      }
     }
     v.zoom += (targetZoom - v.zoom) * (1 - Math.exp(-frameDt * 3.5));
     if (Math.abs(targetZoom - v.zoom) < 0.003) v.zoom = targetZoom;
@@ -3091,6 +3107,15 @@ export class MatchScreen implements Screen {
     } else if (stIntro) {
       fx = (stIntro.field.x0 + stIntro.field.x1) / 2;
       fy = (stIntro.field.y0 + stIntro.field.y1) / 2;
+      const sweep = sceneSeconds().sweep;
+      if (clock < sweep) {
+        const e = 1 - (1 - Math.min(1, clock / sweep)) ** 3;
+        const top = stIntro.oy + 3;
+        fy = top + (fy - top) * e;
+      }
+    } else if (scene) {
+      fx = scene.x;
+      fy = scene.y;
     } else if (steered && !fighting) {
       // Pokémon mode: the camera rides with the steered Pokémon.
       fx = steered.px + (steered.x - steered.px) * alpha;
@@ -3151,7 +3176,7 @@ export class MatchScreen implements Screen {
       clearRadius: clear ? clear.r * v.pxPerTile : 0,
       time: this.match.time,
     });
-    if (this.showHud) {
+    if (this.showHud && !this.stevenCinematic()) {
       this.hud.draw(this.match, this.hudState(v));
       this.drawInfoBars(v, alpha);
       this.drawFlyBar(v, alpha);
@@ -3261,6 +3286,54 @@ export class MatchScreen implements Screen {
     return !this.spectator && st.state === 'invite' && !!st.who && st.who.id === this.match.player.id;
   }
 
+  /** His scene on the island is playing for this player (the winner). */
+  private stevenSceneMine(): boolean {
+    const st = this.match.steven;
+    return !this.spectator && STEVEN_SCENE.has(st.state) && !!st.who && st.who.id === this.match.player.id;
+  }
+
+  /** The screen is cinematic (no HUD): his scene, and the stadium intro's sweep. */
+  private stevenCinematic(): boolean {
+    const st = this.match.steven;
+    if (!st.who) return false;
+    if (STEVEN_SCENE.has(st.state)) return true;
+    return st.state === 'intro' && this.stevenClock.t < sceneSeconds().sweep;
+  }
+
+  /** Where the camera looks during his scene: between the winner and where he lands. */
+  private stevenSceneFrame(): { x: number; y: number } | null {
+    const st = this.match.steven;
+    if (!STEVEN_SCENE.has(st.state) || !st.who || !st.meet) return null;
+    return { x: (st.who.x + st.meet.x) / 2, y: (st.who.y + st.meet.y) / 2 - 0.5 };
+  }
+
+  /**
+   * Seconds into his current state, smooth between updates (online the server sends it in tenths):
+   * counted here, put right when the server's differs by much.
+   */
+  private stevenClock = { state: '' as string, t: 0 };
+  private stevenTick(dt: number): number {
+    const st = this.match.steven;
+    const c = this.stevenClock;
+    if (c.state !== st.state) {
+      c.state = st.state;
+      c.t = st.t;
+    } else {
+      c.t += dt;
+      if (Math.abs(c.t - st.t) > 0.35) c.t = st.t;
+    }
+    return c.t;
+  }
+
+  /** What he says, by state and time. */
+  private stevenLine(state: string, t: number): { text: string; from: number } | null {
+    if (state === 'arrive' && t >= ARRIVE.talk) return { text: "That was a remarkable win. I've been watching every battle on this island.", from: ARRIVE.talk };
+    if (state === 'invite') return { text: "I'm Steven, Champion of Hoenn. Will you battle me in my stadium?", from: 0 };
+    if (state === 'depart') return { text: "Wonderful! Follow me. I'll be waiting for you.", from: 0 };
+    if (state === 'leave') return { text: 'Another time, then. Congratulations on your win!', from: 0 };
+    return null;
+  }
+
   private handleStevenInput(input: Input): void {
     let answer: boolean | null = null;
     if (input.pressed('Space') || input.pressed('Enter')) answer = true;
@@ -3279,11 +3352,30 @@ export class MatchScreen implements Screen {
   private drawSteven(v: View, dt: number): void {
     const st = this.match.steven;
     const c = stevenConfig();
-    this.stevenButtons = this.stevenInviteOpen() ? drawStevenInvite(v, st, this.rangers, this.match.time) : null;
+    const sc = sceneSeconds();
+    const t = this.stevenClock.t;
+    this.stevenButtons = null;
+    if (STEVEN_SCENE.has(st.state) && st.who) {
+      // Bars slide in as he appears and stay until the stadium.
+      const k = st.state === 'arrive' ? Math.min(1, t / 0.6) : 1;
+      drawLetterbox(v, 1 - (1 - k) ** 3);
+      const line = this.stevenLine(st.state, t);
+      if (line) {
+        const choice = this.stevenInviteOpen();
+        const box = drawStevenDialogue(v, line.text, (t - line.from) * 48, this.match.time, choice ? stevenChoiceWidth(v) : 0);
+        if (choice && t - line.from > line.text.length / 48) this.stevenButtons = drawStevenChoice(v, box, st.inviteLeft, this.match.time);
+      }
+      // Taking you away: the screen washes white as he climbs.
+      if (st.state === 'depart') drawWash(v, (t - (sc.depart - 0.8)) / 0.7);
+    }
     if (this.stevenIntro) {
       this.stevenIntro.t += dt;
-      if (this.stevenIntro.t >= c.introSeconds) this.stevenIntro = null;
-      else drawStevenIntro(v, st, this.match.player.name, this.stevenIntro.t, c.introSeconds);
+      const it = this.stevenIntro.t;
+      // Out of the white, the camera sweeps down the stands; then the banner.
+      if (it < sc.sweep) drawLetterbox(v, 1);
+      drawWash(v, 1 - it / 0.6);
+      if (it >= c.introSeconds + sc.sweep) this.stevenIntro = null;
+      else if (it >= sc.sweep) drawStevenIntro(v, st, this.match.player.name, it - sc.sweep, c.introSeconds);
     }
     if (this.stevenResult) {
       this.stevenResult.t += dt;

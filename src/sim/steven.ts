@@ -1,10 +1,12 @@
 /**
  * Steven: the Hoenn Champion, battled in the stadium (src/sim/stadium.ts) after a match is won.
  *
- * When the match comes down to one human playing alone, Steven may invite them (CONFIG.steven.chance,
- * only where the server allows it: Match.stevenEnabled). The winner's result waits while they answer:
- * accepting brings them to the stadium's south tunnel, their team restored; Steven waits at the north
- * end. He sends out six Hoenn Pokémon at a fixed level (CONFIG.steven.level), his ace last and higher
+ * When the match comes down to one human playing alone, with an S.S. Anne Ticket in their bag
+ * (CONFIG.steven.ticket), Steven may come for them (CONFIG.steven.chance, only where the server allows
+ * it: Match.stevenEnabled). The ticket is used up when they accept. The winner's result waits while he does: he
+ * flies in on his Skarmory and lands beside them (arrive), then asks (invite). Accepting, he takes off
+ * again (depart) and they are brought to the stadium's south tunnel, their team restored; Steven waits
+ * at the north end. Declining, he flies off (leave). He sends out six Hoenn Pokémon at a fixed level (CONFIG.steven.level), his ace last and higher
  * (aceLevel). Worn down to
  * half its HP the ace heals to full and changes into its limited form: new types, stronger, bigger
  * (Match.stepChampionMon, Match.stepEvolutions). Now and then (allFormsChance) all six start in their
@@ -14,6 +16,8 @@
  * On every server unless switched off (STEVEN=0); offline, in tester mode or with ?steven=1.
  */
 import { CONFIG, SPECIES } from './data';
+import { canStand } from './movement';
+import { dirFromVector } from '../core/math';
 import type { Mon, Trainer } from './entities';
 import type { Duel, Match } from './match';
 import type { Seat } from './seat';
@@ -31,7 +35,29 @@ export const LIMITED_FORM: Record<string, string> = {
   '0376': '0376-molten', // Molten Metagross, Steel/Fire
 };
 
-export type StevenState = 'none' | 'invite' | 'intro' | 'battle' | 'outro' | 'done';
+export type StevenState = 'none' | 'arrive' | 'invite' | 'depart' | 'leave' | 'intro' | 'battle' | 'outro' | 'done';
+
+/** The states in which his scene on the island plays (the winner is held, the screen goes cinematic). */
+export const STEVEN_SCENE: ReadonlySet<StevenState> = new Set(['arrive', 'invite', 'depart', 'leave']);
+
+/** His battle AI (Match.stepStevenMon), sharper than any other trainer's. */
+export interface StevenAi {
+  /** Chance to dash out of a telegraph, by phase (HP above 2/3, above 1/3, below). */
+  dodge: number[];
+  /** Seconds before it can dash again, by phase. */
+  dodgeCd: number[];
+  /** Seconds between moves, [min, max] by phase (other trainers: 0.2 to 0.4 at best). */
+  busy: number[][];
+  /** Seconds a foe just sent out is left alone (other trainers wait duel.sendOutGrace). */
+  grace: number;
+  /** How far ahead (seconds, at most) he aims at a moving foe. */
+  lead: number;
+  /** He switches out of a losing matchup (no more often than every this many seconds). */
+  switchCooldown: number;
+  /** Full Restores in his bag, used on a Pokémon (not his ace) below restoreAt of its HP. */
+  fullRestores: number;
+  restoreAt: number;
+}
 
 export interface StevenConfig {
   chance: number;
@@ -49,11 +75,41 @@ export interface StevenConfig {
   inviteSeconds: number;
   introSeconds: number;
   outroSeconds: number;
+  /** His arrival on the island (flight, landing, first words), leaving after an answer. */
+  arriveSeconds?: number;
+  departSeconds?: number;
+  /** The stadium intro opens with the camera sweeping down to the field for this long. */
+  sweepSeconds?: number;
   look: string;
   aceItem: string;
-  /** How often his Pokémon dash out of a telegraph, by phase (a legendary's are 0.55, 0.7, 0.85). */
-  dodge?: number[];
+  /** The item the winner must have in their bag for him to come (used up when they accept); empty: none. */
+  ticket?: string;
+  ai?: Partial<StevenAi>;
 }
+
+const AI_DEFAULTS: StevenAi = {
+  dodge: [0.8, 0.88, 0.95],
+  dodgeCd: [0.8, 0.6, 0.45],
+  busy: [[0.3, 0.5], [0.22, 0.4], [0.15, 0.3]],
+  grace: 0.5,
+  lead: 0.6,
+  switchCooldown: 9,
+  fullRestores: 2,
+  restoreAt: 0.25,
+};
+
+export function stevenAi(): StevenAi {
+  return { ...AI_DEFAULTS, ...(stevenConfig().ai ?? {}) };
+}
+
+/** Seconds of his arrival and of his leaving (config, with defaults). */
+export function sceneSeconds(): { arrive: number; depart: number; sweep: number } {
+  const c = stevenConfig();
+  return { arrive: c.arriveSeconds ?? 7, depart: c.departSeconds ?? 2.4, sweep: c.sweepSeconds ?? 2.2 };
+}
+
+/** The arrival's beats (seconds into 'arrive'). */
+export const ARRIVE = { flyFrom: 0.4, flyTo: 3.0, land: 3.4, walkTo: 4.0, talk: 4.1 } as const;
 
 export function stevenConfig(): StevenConfig {
   return (CONFIG as typeof CONFIG & { steven: StevenConfig }).steven;
@@ -75,7 +131,16 @@ export class StevenChallenge {
   result: 'won' | 'lost' | 'declined' | null = null;
   /** What the winner takes home (beating him). */
   prize: { dex: string; name: string; level: number } | null = null;
+  /** Where he lands on the island, beside the winner (the screen's camera frames the two). */
+  meet: { x: number; y: number } | null = null;
+  /** Full Restores left in his bag (Match.stepStevenMon). */
+  restoresLeft = 0;
   private duel: Duel | null = null;
+  /** The winner stands here while he talks. */
+  private hold: { x: number; y: number } | null = null;
+  /** His flight in: from (sx, sy), from the side `side` (-1 west, 1 east). */
+  private from: { x: number; y: number; side: number } | null = null;
+  private landed = false;
 
   constructor(private readonly m: Match) {}
 
@@ -93,7 +158,7 @@ export class StevenChallenge {
     if (this.state !== 'none') return seat.trainer === this.who;
     const m = this.m;
     const t = seat.trainer;
-    if (!m.stevenEnabled || !t.alive || t.team !== undefined || !t.party.some((x) => !x.captured)) {
+    if (!m.stevenEnabled || !t.alive || t.team !== undefined || !t.party.some((x) => !x.captured) || !this.hasTicket(t)) {
       this.state = 'done';
       return false;
     }
@@ -102,9 +167,214 @@ export class StevenChallenge {
       return false;
     }
     this.who = t;
-    this.setState('invite');
-    m.withSeat(t, () => m.battle.events.push({ type: 'steven', stage: 'invite' }));
+    this.arrive(t);
     return true;
+  }
+
+  /** The winner carries the ticket his challenge needs (or none is needed). */
+  hasTicket(t: Trainer): boolean {
+    const id = stevenConfig().ticket;
+    return !id || [...t.items, ...t.held].some((e) => e?.id === id && e.count > 0);
+  }
+
+  /** Accepted: the ticket is used up. */
+  private useTicket(t: Trainer): void {
+    const id = stevenConfig().ticket;
+    if (!id) return;
+    for (const tab of ['items', 'held'] as const) {
+      const i = t[tab].findIndex((e) => e?.id === id && e.count > 0);
+      if (i >= 0) {
+        this.m.takeItem(t, i, tab);
+        return;
+      }
+    }
+  }
+
+  /** His Skarmory (his mount on the island). */
+  private skarmory(): Mon | null {
+    return this.host?.party.find((x) => x.dex.startsWith('0227')) ?? null;
+  }
+
+  /**
+   * He comes for the winner: the field goes quiet (their team back in its balls), and Steven, riding
+   * his Skarmory, sets off from off-screen toward a spot beside them (meet).
+   */
+  private arrive(p: Trainer): void {
+    const m = this.m;
+    if (m.controlled) m.releaseControl();
+    if (p.mount && canStand(m.ground, p.x, p.y, 0.3)) m.dismount(p, true);
+    this.hold = { x: p.x, y: p.y };
+    this.quietParty(p);
+    this.meet = this.findMeet(p);
+    const side = this.meet.x >= p.x ? 1 : -1;
+    // From high up on the meeting spot's far side, so he sweeps in toward the winner.
+    this.from = { x: this.meet.x + side * 15, y: this.meet.y - 10, side };
+    const host = m.makeTrainer('Steven', 'steven', false, this.from.x, this.from.y);
+    host.visitor = true;
+    host.champion = true;
+    this.host = host;
+    this.buildTeam(host, p);
+    for (const mon of host.party) {
+      mon.stowed = true;
+      mon.x = mon.px = host.x;
+      mon.y = mon.py = host.y;
+    }
+    this.mountUp(7);
+    m.trainers.push(host);
+    this.landed = false;
+    this.setState('arrive');
+    m.withSeat(p, () => m.battle.events.push({ type: 'steven', stage: 'arrive' }));
+  }
+
+  /** The winner's team goes back in its balls (nothing fights while he talks). */
+  private quietParty(p: Trainer): void {
+    for (const mon of p.party) {
+      if (mon.captured || mon.stowed) continue;
+      this.m.battle.interrupt(mon);
+      mon.stowed = true;
+      mon.target = null;
+      mon.moving = false;
+    }
+  }
+
+  /** A spot about three tiles from the winner where he and his Skarmory can stand. */
+  private findMeet(p: Trainer): { x: number; y: number } {
+    const g = this.m.ground;
+    const ok = (x: number, y: number) => canStand(g, x, y, 0.3) && canStand(g, x + 1.3, y + 0.1, 0.3) && canStand(g, x - 1.3, y + 0.1, 0.3);
+    for (const r of [3.2, 2.4, 4.2, 1.8, 5.5]) {
+      for (const a of [-90, -60, -120, -30, -150, 0, 180, 30, 150, 60, 120, 90]) {
+        const x = p.x + Math.cos((a * Math.PI) / 180) * r;
+        const y = p.y + Math.sin((a * Math.PI) / 180) * r;
+        if (ok(x, y)) return { x, y };
+      }
+    }
+    // Nowhere to land (over the sea): he hovers just above them.
+    return { x: p.x, y: p.y - 3 };
+  }
+
+  /** Steven on his Skarmory, `lift` tiles up. */
+  private mountUp(lift: number): void {
+    const host = this.host;
+    const sk = this.skarmory();
+    if (!host || !sk) return;
+    sk.stowed = true;
+    sk.target = null;
+    sk.visual = { scale: 1, alpha: 1, flash: 0 };
+    host.mount = { mon: sk, fly: true, lift };
+    sk.anim.play('Walk');
+  }
+
+  /** Moves him (and the Skarmory under him) to (x, y), facing the way he goes. */
+  private glide(x: number, y: number, lift: number | null): void {
+    const host = this.host;
+    if (!host) return;
+    const dx = x - host.x;
+    const dy = y - host.y;
+    if (Math.hypot(dx, dy) > 0.002) host.dir = dirFromVector(dx, dy, host.dir);
+    host.x = x;
+    host.y = y;
+    host.moving = Math.hypot(dx, dy) > 0.002;
+    const mt = host.mount;
+    if (mt) {
+      if (lift !== null) mt.lift = lift;
+      mt.mon.x = mt.mon.px = x;
+      mt.mon.y = mt.mon.py = y;
+      mt.mon.dir = host.dir;
+    }
+  }
+
+  /** The winner stays where they were, facing him. */
+  private holdWinner(): void {
+    const p = this.who;
+    const h = this.hold;
+    if (!p || !h) return;
+    p.x = p.px = h.x;
+    p.y = p.py = h.y;
+    p.moving = false;
+    const host = this.host;
+    if (host) p.dir = dirFromVector(host.x - p.x, host.y - p.y, p.dir);
+  }
+
+  /** The arrival, beat by beat (ARRIVE). */
+  private stepArrive(): void {
+    const host = this.host;
+    const meet = this.meet;
+    const from = this.from;
+    const p = this.who;
+    if (!host || !meet || !from || !p) return;
+    const t = this.t;
+    const ease = (u: number) => 1 - (1 - Math.min(1, Math.max(0, u))) ** 3;
+    const fly = CONFIG.riding.flyLift;
+    if (t < ARRIVE.flyTo) {
+      // Swooping in: eased toward the spot, curving a little, coming down from high up.
+      const u = (t - ARRIVE.flyFrom) / (ARRIVE.flyTo - ARRIVE.flyFrom);
+      const e = ease(u);
+      const bend = Math.sin(Math.PI * Math.min(1, Math.max(0, u))) * 2.2;
+      this.glide(from.x + (meet.x - from.x) * e, from.y + (meet.y - from.y) * e + bend, 7 + (fly - 7) * e);
+    } else if (t < ARRIVE.land) {
+      // Settling: down to the ground.
+      const u = (t - ARRIVE.flyTo) / (ARRIVE.land - ARRIVE.flyTo);
+      this.glide(meet.x, meet.y, fly * (1 - ease(u)));
+    } else if (!this.landed) {
+      this.landed = true;
+      this.touchDown();
+    } else if (t < ARRIVE.walkTo && host.mount === null) {
+      // A step toward the winner.
+      const u = (t - ARRIVE.land) / (ARRIVE.walkTo - ARRIVE.land);
+      const dx = p.x - meet.x;
+      const dy = p.y - meet.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const step = Math.min(0.9, Math.max(0, d - 1.6));
+      this.glide(meet.x + (dx / d) * step * ease(u), meet.y + (dy / d) * step * ease(u), null);
+    } else {
+      host.moving = false;
+      host.dir = dirFromVector(p.x - host.x, p.y - host.y, host.dir);
+    }
+    if (t >= sceneSeconds().arrive) this.setState('invite');
+  }
+
+  /** He lands: off the Skarmory in a cloud of dust, the Skarmory beside him. */
+  private touchDown(): void {
+    const m = this.m;
+    const host = this.host as Trainer;
+    const meet = this.meet as { x: number; y: number };
+    const sk = this.skarmory();
+    m.battle.events.push({ type: 'scene-fx', id: 'fx_067', x: meet.x, y: meet.y + 0.2, scale: 2.6, ground: true, fps: 12, shake: 0.35 });
+    if (!canStand(m.ground, meet.x, meet.y, 0.3)) return; // over the sea: he stays up
+    host.mount = null;
+    host.x = host.px = meet.x;
+    host.y = host.py = meet.y;
+    if (sk) {
+      const side = (this.from?.side ?? 1) as number;
+      sk.stowed = false;
+      sk.x = sk.px = meet.x + side * 1.3;
+      sk.y = sk.py = meet.y + 0.1;
+      sk.moving = false;
+      sk.target = null;
+      sk.behavior = 'passive';
+      const p = this.who as Trainer;
+      sk.dir = dirFromVector(p.x - sk.x, p.y - sk.y, sk.dir);
+      sk.anim.play('Idle', { restart: true });
+    }
+  }
+
+  /** Taking off again (accepted: off to the stadium; declined: away for good). */
+  private stepTakeOff(): void {
+    const host = this.host;
+    if (!host) return;
+    const start = 0.5;
+    const t = this.t;
+    if (t >= start && !host.mount) this.mountUp(0);
+    if (t < start) {
+      host.moving = false;
+      return;
+    }
+    const u = Math.min(1, (t - start) / 1.6);
+    const side = this.from?.side ?? 1;
+    const e = u * u;
+    const sx = (this.meet?.x ?? host.x) + side * 14 * e;
+    const sy = (this.meet?.y ?? host.y) - 9 * e;
+    this.glide(sx, sy, CONFIG.riding.flyLift + 6 * e);
   }
 
   /** The winner's answer (Space or the button: yes; Esc: no). Unanswered, the invitation is accepted. */
@@ -112,11 +382,17 @@ export class StevenChallenge {
     if (this.state !== 'invite') return '';
     if (!accept) {
       this.result = 'declined';
-      this.setState('done');
-      return 'Steven: "Another time, then. Congratulations on your win."';
+      this.setState('leave');
+      return '';
     }
-    this.begin();
+    this.depart();
     return '';
+  }
+
+  /** Accepted (or unanswered): the ticket is used up and he takes off. */
+  private depart(): void {
+    if (this.who) this.useTicket(this.who);
+    this.setState('depart');
   }
 
   private setState(s: StevenState): void {
@@ -131,11 +407,23 @@ export class StevenChallenge {
     const m = this.m;
     const p = this.who;
     if (!p) return;
-    if (this.state === 'invite' && this.t >= c.inviteSeconds) this.begin();
-    else if (this.state === 'intro') {
+    if (this.state === 'arrive') {
+      this.holdWinner();
+      this.stepArrive();
+    } else if (this.state === 'invite') {
+      this.holdWinner();
+      if (this.t >= c.inviteSeconds) this.depart();
+    } else if (this.state === 'depart' || this.state === 'leave') {
+      this.holdWinner();
+      this.stepTakeOff();
+      if (this.t >= sceneSeconds().depart) {
+        if (this.state === 'depart') this.begin();
+        else this.goAway();
+      }
+    } else if (this.state === 'intro') {
       // Both walk to their ends of the field while the screen introduces him.
       this.holdSpots();
-      if (this.t >= c.introSeconds) this.startBattle();
+      if (this.t >= c.introSeconds + sceneSeconds().sweep) this.startBattle();
     } else if (this.state === 'battle') {
       const d = this.duel;
       if (!d || d.state === 'over') this.onDuelEnd(d?.winner ?? null);
@@ -146,6 +434,18 @@ export class StevenChallenge {
       }
       this.setState('done');
     }
+  }
+
+  /** Declined: he has flown off; the winner's team comes back out and the win is theirs. */
+  private goAway(): void {
+    const m = this.m;
+    if (this.host) {
+      this.host.alive = false;
+      this.host.mount = null;
+      m.trainers = m.trainers.filter((x) => x !== this.host);
+    }
+    this.setState('done');
+    if (this.who) m.fieldParty(this.who);
   }
 
   /** In the stadium: Steven and the challenger keep to their spots until the battle starts. */
@@ -204,14 +504,32 @@ export class StevenChallenge {
       mon.x = mon.px = p.x;
       mon.y = mon.py = p.y;
     }
-    const host = m.makeTrainer('Steven', 'steven', false, st.stevenSpot.x, st.stevenSpot.y);
-    host.visitor = true;
-    host.champion = true;
+    // He came on his Skarmory (arrive); otherwise he is made here.
+    let host = this.host;
+    if (!host) {
+      host = m.makeTrainer('Steven', 'steven', false, st.stevenSpot.x, st.stevenSpot.y);
+      host.visitor = true;
+      host.champion = true;
+      this.host = host;
+      this.buildTeam(host, p);
+      m.trainers.push(host);
+    }
+    host.mount = null;
+    host.x = host.px = st.stevenSpot.x;
+    host.y = host.py = st.stevenSpot.y;
     host.dir = 0;
-    this.host = host;
-    this.buildTeam(host, p);
-    for (const mon of host.party) mon.stowed = true;
-    m.trainers.push(host);
+    host.moving = false;
+    for (const mon of host.party) {
+      m.battle.interrupt(mon);
+      mon.stowed = true;
+      mon.target = null;
+      mon.moving = false;
+      mon.behavior = 'aggressive';
+      mon.x = mon.px = host.x;
+      mon.y = mon.py = host.y;
+      mon.anim.play('Idle', { restart: true });
+    }
+    this.restoresLeft = stevenAi().fullRestores;
     this.setState('intro');
     m.withSeat(p, () => m.battle.events.push({ type: 'steven', stage: 'intro' }));
   }
@@ -232,7 +550,7 @@ export class StevenChallenge {
       const form = LIMITED_FORM[base] as string;
       const dex = this.allForms && SPECIES.has(form) ? form : base;
       const level = Math.min(c.maxLevel, isAce ? c.aceLevel : c.level);
-      const mon = m.makeMon(dex, level, host, host.x, host.y + 1);
+      const mon = m.makeMon(dex, level, host, host.x, host.y);
       mon.behavior = 'aggressive';
       if (isAce) {
         this.ace = mon;
@@ -324,14 +642,16 @@ export class StevenChallenge {
     this.allForms = v.allForms;
     this.result = v.result as StevenChallenge['result'];
     this.prize = v.prize;
+    this.meet = v.meet;
     this.who = v.who === null ? null : m.player.id === v.who ? m.player : (m.allTrainers.find((x) => x.id === v.who) ?? null);
     const st = m.stadium;
     if (st && ['colosseum', 'cavern', 'league'].includes(v.look)) st.look = v.look as typeof st.look;
   }
 
   /** What every browser needs to draw it (sent with each update: server/view.ts). */
-  view(): { state: StevenState; t: number; who: number | null; ace: string; aceForm: string; allForms: boolean; result: string | null; prize: { dex: string; name: string; level: number } | null; look: string } {
+  view(): { state: StevenState; t: number; who: number | null; ace: string; aceForm: string; allForms: boolean; result: string | null; prize: { dex: string; name: string; level: number } | null; look: string; meet: { x: number; y: number } | null } {
     return {
+      meet: this.meet ? { x: Math.round(this.meet.x * 100) / 100, y: Math.round(this.meet.y * 100) / 100 } : null,
       state: this.state, t: Math.round(this.t * 10) / 10, who: this.who?.id ?? null, ace: this.aceBase,
       aceForm: LIMITED_FORM[this.aceBase] ?? '', allForms: this.allForms, result: this.result, prize: this.prize, look: this.m.stadium?.look ?? 'colosseum',
     };

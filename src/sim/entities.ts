@@ -284,7 +284,8 @@ export interface Trainer {
   /** Mega Evolution is once a match per trainer. */
   megaUsed?: boolean;
   /** Riding or flying on a party Pokémon (Match.toggleRide); it is out of the fight meanwhile. */
-  mount?: { mon: Mon; fly: boolean } | null;
+  /** lift: a flyer's height in tiles when not the usual (CONFIG.riding.flyLift): Steven swooping in. */
+  mount?: { mon: Mon; fly: boolean; lift?: number } | null;
   /** Seconds of flying left (CONFIG.riding.flySeconds full); drains in the air, refills on the ground. */
   flyLeft?: number;
   /** Not drawn (the stand-in "trainer" that holds a legendary in a legend bout). */

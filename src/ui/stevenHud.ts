@@ -193,3 +193,151 @@ export function drawResult(v: View, st: StevenChallenge, won: boolean, t: number
   }
   h.restore();
 }
+
+/*
+ * His scene on the island (src/sim/steven.ts STEVEN_SCENE): letterbox bars, his words in a dialogue
+ * box at the bottom (typed out), the choice beside it, and the white wipe as he takes you away.
+ */
+
+/** Black bars top and bottom, `k` (0..1) of the way in. Returns the bottom bar's top edge. */
+export function drawLetterbox(v: View, k: number): number {
+  const h = v.hud;
+  const bar = Math.round(v.height * 0.11 * k);
+  h.save();
+  h.fillStyle = '#05060b';
+  h.fillRect(0, 0, v.width, bar);
+  h.fillRect(0, v.height - bar, v.width, bar);
+  h.restore();
+  return v.height - bar;
+}
+
+/** The words, typed out: `chars` of `text` shown. A box low on the screen with his name on a tab. */
+export function drawDialogue(v: View, text: string, chars: number, time: number, choiceSpace = 0): Rect {
+  const h = v.hud;
+  const s = v.baseScale;
+  const W = Math.min(v.width - 32 * s, 860 * s) - choiceSpace;
+  const H = 96 * s;
+  const x = (v.width - W - choiceSpace) / 2;
+  const y = v.height - H - Math.max(18 * s, v.height * 0.11 * 0.35);
+  h.save();
+  // The box: white with a steel border, as in the games.
+  h.fillStyle = 'rgba(248,250,255,0.97)';
+  h.beginPath();
+  h.roundRect(x, y, W, H, 10 * s);
+  h.fill();
+  h.lineWidth = 4 * s;
+  h.strokeStyle = STEEL;
+  h.stroke();
+  h.lineWidth = 2 * s;
+  h.strokeStyle = TEAL;
+  h.beginPath();
+  h.roundRect(x + 5 * s, y + 5 * s, W - 10 * s, H - 10 * s, 7 * s);
+  h.stroke();
+  // His name on a tab above the box.
+  const tw = 118 * s;
+  h.fillStyle = STEEL;
+  h.beginPath();
+  h.roundRect(x + 18 * s, y - 22 * s, tw, 28 * s, 6 * s);
+  h.fill();
+  h.font = uiFont(14 * s);
+  h.textAlign = 'center';
+  h.textBaseline = 'middle';
+  h.fillStyle = '#ffffff';
+  h.fillText('STEVEN', x + 18 * s + tw / 2, y - 8 * s);
+  // The words, wrapped, typed out.
+  const shown = text.slice(0, Math.max(0, Math.floor(chars)));
+  h.font = uiFont(20 * s);
+  h.textAlign = 'left';
+  h.textBaseline = 'alphabetic';
+  h.fillStyle = '#1b2433';
+  const words = shown.split(' ');
+  const lines: string[] = [];
+  let cur = '';
+  const maxW = W - 48 * s;
+  for (const w of words) {
+    const tryLine = cur ? `${cur} ${w}` : w;
+    if (h.measureText(tryLine).width > maxW && cur) {
+      lines.push(cur);
+      cur = w;
+    } else cur = tryLine;
+  }
+  if (cur) lines.push(cur);
+  lines.slice(0, 2).forEach((ln, i) => h.fillText(ln, x + 24 * s, y + 40 * s + i * 30 * s));
+  // Done typing: a little arrow bobs in the corner.
+  if (chars >= text.length) {
+    const by = y + H - 16 * s + Math.sin(time * 6) * 2 * s;
+    h.fillStyle = '#c0392b';
+    h.beginPath();
+    h.moveTo(x + W - 26 * s, by - 6 * s);
+    h.lineTo(x + W - 14 * s, by - 6 * s);
+    h.lineTo(x + W - 20 * s, by + 2 * s);
+    h.closePath();
+    h.fill();
+  }
+  h.restore();
+  return { x, y, w: W, h: H };
+}
+
+/** Width the choice takes beside the dialogue box. */
+export function choiceWidth(v: View): number {
+  return 210 * v.baseScale;
+}
+
+/**
+ * The choice beside the dialogue box: Battle! and Not now, the first picked, and how long until it
+ * is taken as a yes. Returns the two rows' rectangles (for clicks and taps).
+ */
+export function drawChoice(v: View, box: Rect, left: number, time: number): { yes: Rect; no: Rect } {
+  const h = v.hud;
+  const s = v.baseScale;
+  const W = choiceWidth(v) - 14 * s;
+  const H = box.h;
+  const x = box.x + box.w + 14 * s;
+  const y = box.y;
+  h.save();
+  h.fillStyle = 'rgba(248,250,255,0.97)';
+  h.beginPath();
+  h.roundRect(x, y, W, H, 10 * s);
+  h.fill();
+  h.lineWidth = 4 * s;
+  h.strokeStyle = STEEL;
+  h.stroke();
+  const row = (H - 16 * s) / 2;
+  const yes: Rect = { x: x + 8 * s, y: y + 8 * s, w: W - 16 * s, h: row };
+  const no: Rect = { x: x + 8 * s, y: y + 8 * s + row, w: W - 16 * s, h: row };
+  h.fillStyle = 'rgba(95,211,200,0.25)';
+  h.beginPath();
+  h.roundRect(yes.x, yes.y + 2 * s, yes.w, yes.h - 4 * s, 6 * s);
+  h.fill();
+  h.font = uiFont(19 * s);
+  h.textBaseline = 'middle';
+  h.textAlign = 'left';
+  h.fillStyle = '#c0392b';
+  const nudge = Math.sin(time * 6) * 2 * s;
+  h.fillText('▶', yes.x + 8 * s + nudge, yes.y + yes.h / 2);
+  h.fillStyle = '#1b2433';
+  h.fillText('Battle!', yes.x + 32 * s, yes.y + yes.h / 2);
+  h.fillStyle = '#5b6678';
+  h.fillText('Not now', no.x + 32 * s, no.y + no.h / 2);
+  h.font = uiFont(11 * s);
+  h.textAlign = 'right';
+  h.fillStyle = '#8a94a6';
+  h.fillText('Space', yes.x + yes.w - 6 * s, yes.y + yes.h / 2);
+  h.fillText('Esc', no.x + no.w - 6 * s, no.y + no.h / 2);
+  // How long until it is taken as a yes.
+  h.textAlign = 'center';
+  label(h, `Accepting in ${Math.ceil(left)} s`, x + W / 2, y - 8 * s, 11 * s, '#e6ecf5', 'center');
+  h.restore();
+  return { yes, no };
+}
+
+/** The whole screen washed with `color` at `a` (0..1): the wipe to and from the stadium. */
+export function drawWash(v: View, a: number, color = '#ffffff'): void {
+  if (a <= 0) return;
+  const h = v.hud;
+  h.save();
+  h.globalAlpha = Math.min(1, a);
+  h.fillStyle = color;
+  h.fillRect(0, 0, v.width, v.height);
+  h.restore();
+}

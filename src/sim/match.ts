@@ -13,7 +13,7 @@ import { botStarter, botState, botTick, duelBegins, duelHands, pilotLead, setCat
 import { BattleSystem, type BattleEvent } from './battle';
 import { ballBelow, ballModifier, newThrow, rollCatch, stepThrow, targetVisual, tooStrongForBalls, type Throw } from './catching';
 import { legendKey } from './starters';
-import { type MoveDef, CONFIG, MOVES, MOVE_SLOTS, SPAWNS, SPECIES, bodyRadius, canLearnTm, hitPad, move, movesAt, pickMoves, movesLearnedBetween, moveSpeed, SIGNATURE_LEVEL, signatureMoves, starterMoves, species, statLevel, statsAtLevel, tmRefusal } from './data';
+import { type MoveDef, CONFIG, MOVES, MOVE_SLOTS, SPAWNS, SPECIES, bodyRadius, canLearnTm, effectiveness, hitPad, move, movesAt, pickMoves, movesLearnedBetween, moveSpeed, SIGNATURE_LEVEL, signatureMoves, starterMoves, species, statLevel, statsAtLevel, tmRefusal } from './data';
 import { inDarkness, newDarkness, stepDarkness, type DarknessState } from './darkness';
 import type { GroundItem, InventorySlot, Mon, Trainer } from './entities';
 import { activeParty, incapable, lead, partySize } from './entities';
@@ -24,7 +24,7 @@ import { loadChest, saveChest } from '../chest';
 import { Nav } from './nav';
 import { areaContains, makeArea, moveReach, type Area } from './battle';
 import { withStadium, type Stadium, type StadiumGround } from './stadium';
-import { StevenChallenge, stevenConfig } from './steven';
+import { STEVEN_SCENE, StevenChallenge, stevenAi, stevenConfig } from './steven';
 import { isDev } from '../dev';
 import { SHOPS, challengerLevel, drawTeam, inArena, koMoney, rewardTms, stallStock, type Challenge, type MapNpc, type Shop } from './town';
 import { Visitors } from './visitors';
@@ -1110,6 +1110,7 @@ export class Match {
         return t.isPlayer ? startFishing(this, def.id) : '';
       case 'charm': {
         if (def.id === 'styler') return 'The Capture Styler works from your bag: hold C and draw loops round a wild Pokémon';
+        if (def.id === 'ss-ticket') return 'Keep the S.S. Anne Ticket in your bag and win the match: Champion Steven will come to challenge you';
         const secs = (CONFIG.darkness as { stormMaskSeconds?: number }).stormMaskSeconds ?? 120;
         return `The ${def.name} works from your bag: your Pokémon last ${maskTime(secs)} in the storm before falling asleep`;
       }
@@ -4355,39 +4356,7 @@ export class Match {
    * casts when pressed, and at a third of its HP it is enraged (Attack and Speed up, red flash).
    */
   private stepLegendMon(m: Mon, foe: Mon | null, dt: number, dodge: readonly number[] = [0.55, 0.7, 0.85]): void {
-    const frac = m.hp / m.maxHp;
-    const phase = frac > 0.66 ? 0 : frac > 0.33 ? 1 : 2;
-    if (phase > (m.legendPhase ?? 0)) {
-      m.legendPhase = phase;
-      if (m.shadow) {
-        // Each phase Shadow Lugia shakes off its status and gets faster.
-        this.battle.cureStatus(m);
-        this.battle.changeStage(m, 'spe', 1);
-        this.battle.events.push({ type: 'scene-fx', id: 'fx_114', x: m.x, y: m.y, scale: 3.6, ground: true, fps: 14, tint: '#5a1f8f', shake: 0.4, epic: true });
-      }
-      // Steven's other five firm up quietly (no banner for each of them).
-      const quiet = !!m.owner?.champion && !m.aceForm;
-      if (phase === 1) {
-        if (!quiet) this.battle.events.push({ type: 'notice', text: m.shadow ? `${m.name}'s aura thickens: it shook off its status and moves faster!` : `${m.name} is getting serious!`, seconds: 2.2 });
-      } else {
-        this.battle.changeStage(m, 'atk', 1);
-        this.battle.changeStage(m, 'spe', 1);
-        m.flash = 0.4;
-        if (!quiet) this.battle.events.push({ type: 'notice', text: `${m.name} is enraged!`, seconds: 2.4 });
-        this.battle.events.push({ type: 'scene-fx', id: 'fx_175', x: m.x, y: m.y, scale: 2.4, ground: true, shake: 0.6, tint: '#ff6b6b', epic: m.dex.startsWith('0249') || m.dex.startsWith('0491') || (m.dex.startsWith('0150') && !!m.shadow) });
-      }
-    }
-    // It recovers faster the lower it gets.
-    const haste = [0, 0.35, 0.8][phase] as number;
-    for (let i = 0; i < m.cooldowns.length; i++) m.cooldowns[i] = Math.max(0, (m.cooldowns[i] ?? 0) - dt * haste);
-    if (m.shadow) {
-      const sl = CONFIG.shadowLugia;
-      // Shadow Storm: a ring of dark gusts round it every few seconds (faster each phase).
-      m.shadowStormT = (m.shadowStormT ?? 0) - dt;
-      if (m.shadowStormT <= 0 && !m.casting && !m.channel && !incapable(m)) {
-        if (this.battle.castExtra(m, 'shadow-storm', m.x, m.y + 0.01)) m.shadowStormT = sl.stormEvery[phase] as number;
-      }
-    }
+    const phase = this.legendPhase(m, dt);
     if (m.casting || incapable(m)) return;
     if (foe && !m.dodge && (m.dodgeCd ?? 0) <= 0 && this.inHostileTelegraph(m)) {
       if (this.rng.chance(dodge[phase] ?? 0.7)) {
@@ -4425,6 +4394,170 @@ export class Match {
   }
 
   /**
+   * A legendary's (or Steven's) phases by HP: above 2/3, above 1/3, below. Moving into one: getting
+   * serious, then enraged (Attack and Speed up). It recovers its moves faster the lower it gets.
+   * Returns the phase (0, 1, 2).
+   */
+  private legendPhase(m: Mon, dt: number): number {
+    const frac = m.hp / m.maxHp;
+    const phase = frac > 0.66 ? 0 : frac > 0.33 ? 1 : 2;
+    if (phase > (m.legendPhase ?? 0)) {
+      m.legendPhase = phase;
+      if (m.shadow) {
+        // Each phase Shadow Lugia shakes off its status and gets faster.
+        this.battle.cureStatus(m);
+        this.battle.changeStage(m, 'spe', 1);
+        this.battle.events.push({ type: 'scene-fx', id: 'fx_114', x: m.x, y: m.y, scale: 3.6, ground: true, fps: 14, tint: '#5a1f8f', shake: 0.4, epic: true });
+      }
+      // Steven's other five firm up quietly (no banner for each of them).
+      const quiet = !!m.owner?.champion && !m.aceForm;
+      if (phase === 1) {
+        if (!quiet) this.battle.events.push({ type: 'notice', text: m.shadow ? `${m.name}'s aura thickens: it shook off its status and moves faster!` : `${m.name} is getting serious!`, seconds: 2.2 });
+      } else {
+        this.battle.changeStage(m, 'atk', 1);
+        this.battle.changeStage(m, 'spe', 1);
+        m.flash = 0.4;
+        if (!quiet) this.battle.events.push({ type: 'notice', text: `${m.name} is enraged!`, seconds: 2.4 });
+        this.battle.events.push({ type: 'scene-fx', id: 'fx_175', x: m.x, y: m.y, scale: 2.4, ground: true, shake: 0.6, tint: '#ff6b6b', epic: m.dex.startsWith('0249') || m.dex.startsWith('0491') || (m.dex.startsWith('0150') && !!m.shadow) });
+      }
+    }
+    // It recovers faster the lower it gets.
+    const haste = [0, 0.35, 0.8][phase] as number;
+    for (let i = 0; i < m.cooldowns.length; i++) m.cooldowns[i] = Math.max(0, (m.cooldowns[i] ?? 0) - dt * haste);
+    if (m.shadow) {
+      const sl = CONFIG.shadowLugia;
+      // Shadow Storm: a ring of dark gusts round it every few seconds (faster each phase).
+      m.shadowStormT = (m.shadowStormT ?? 0) - dt;
+      if (m.shadowStormT <= 0 && !m.casting && !m.channel && !incapable(m)) {
+        if (this.battle.castExtra(m, 'shadow-storm', m.x, m.y + 0.01)) m.shadowStormT = sl.stormEvery[phase] as number;
+      }
+    }
+    return phase;
+  }
+
+  /**
+   * Steven's Pokémon: the sharpest AI in the game (src/sim/steven.ts StevenAi). On top of a
+   * legendary's phases (getting serious, enraged, faster cooldowns), it reads telegraphs and dashes
+   * out of nearly all of them, attacks the moment a ready move would land (quicker than any other
+   * trainer), aims ahead of a moving foe, switches out of a matchup it is losing, and Steven uses
+   * Full Restores on any but his ace.
+   */
+  private stepStevenMon(m: Mon, foe: Mon | null, dt: number): void {
+    const ai = stevenAi();
+    const phase = this.legendPhase(m, dt);
+    if (m.casting || incapable(m)) return;
+    const side = this.duelSideOf(m);
+    if (side && this.stevenBag(m, side.side)) return;
+    if (foe && !m.dodge && (m.dodgeCd ?? 0) <= 0 && this.inHostileTelegraph(m)) {
+      if (this.rng.chance(ai.dodge[phase] ?? 0.85)) {
+        // Away from the foe's line, to whichever side keeps it on the field.
+        const s = this.rng.chance(0.5) ? 1 : -1;
+        this.startDodge(m, -(foe.y - m.y) * s, (foe.x - m.x) * s);
+        m.dodgeCd = ai.dodgeCd[phase] ?? 0.6;
+        return;
+      }
+      m.dodgeCd = 0.3;
+    }
+    if (!foe || foe.fainted || m.visual.scale < 1) {
+      this.setMonWalking(m, false);
+      return;
+    }
+    m.target = foe;
+    if (side && this.stevenSwitch(m, foe, side.duel, side.side)) return;
+    const rush = phase === 2 && Math.sin(this.time * 0.9 + m.id) > 0.75;
+    const plan = this.planMove(m, foe);
+    const reach = plan >= 0 ? moveReach(move(m.moves[plan] as string)) : 4;
+    const speed = CONFIG.duel.monSpeed * (rush ? 1.3 : 1.0) * moveSpeed(m);
+    this.holdRange(m, foe, reach, dt, { speed, stepEvery: ([1.3, 1.0, 0.75] as const)[phase] as number, rush });
+    if (foe.outAt !== undefined && this.time - foe.outAt < ai.grace) return;
+    if (m.busy > 0) return;
+    const slot = this.battle.chooseMove(m, foe, true);
+    if (slot < 0) return;
+    // Aimed where the foe is going (its last step's speed, a short way ahead).
+    const vx = (foe.x - foe.px) / Math.max(dt, 1e-3);
+    const vy = (foe.y - foe.py) / Math.max(dt, 1e-3);
+    const dist = Math.hypot(foe.x - m.x, foe.y - m.y);
+    const ahead = Math.min(ai.lead, dist * 0.07);
+    const def = move(m.moves[slot] as string);
+    const moving = Math.hypot(vx, vy) > 0.4 && def.shape !== 'single';
+    const cast = moving
+      ? this.battle.castToward(m, slot, foe.x + vx * ahead, foe.y + vy * ahead, moveReach(def) + 1, foe) || this.battle.castAt(m, slot, this.mons(), 7)
+      : this.battle.castAt(m, slot, this.mons(), 7);
+    if (cast) {
+      const [lo, hi] = (ai.busy[phase] ?? [0.25, 0.45]) as number[];
+      m.busy = this.rng.range(lo as number, hi as number);
+    }
+  }
+
+  /** The duel a battling Pokémon is out in, and its side. */
+  private duelSideOf(m: Mon): { duel: Duel; side: DuelSide } | null {
+    for (const d of this.duels) {
+      if (d.state === 'over') continue;
+      if (d.a.mon === m) return { duel: d, side: d.a };
+      if (d.b.mon === m) return { duel: d, side: d.b };
+    }
+    return null;
+  }
+
+  /** How well `a`'s best damaging move hits `b` (type effectiveness, same-type bonus counted). */
+  private bestHit(a: Mon, b: Mon): number {
+    let best = 0;
+    for (const id of a.moves) {
+      const d = MOVES.get(id);
+      if (!d || d.category === 'status' || d.power <= 0) continue;
+      const stab = a.species.types.includes(d.type) ? 1.5 : 1;
+      best = Math.max(best, effectiveness(d.type, b.types) * stab);
+    }
+    return best;
+  }
+
+  /**
+   * Steven pulls a Pokémon out of a matchup it is losing (its best hit resisted, the foe's best
+   * super effective) for one that does better, never his ace while others stand.
+   */
+  private stevenSwitch(m: Mon, foe: Mon, d: Duel, side: DuelSide): boolean {
+    const ai = stevenAi();
+    if (d.state !== 'fight' || this.time < (side.switchReadyAt ?? 0)) return false;
+    const mine = this.bestHit(m, foe);
+    const theirs = this.bestHit(foe, m);
+    if (mine > 1 || theirs < 2) return false;
+    const t = side.trainer;
+    let pick = -1;
+    let score = mine - theirs;
+    t.party.forEach((c, i) => {
+      if (c === m || c.fainted || c.captured || c.hp <= 0 || c.aceForm) return;
+      const sc = this.bestHit(c, foe) - this.bestHit(foe, c);
+      if (sc > score + 1) {
+        score = sc;
+        pick = i;
+      }
+    });
+    if (pick < 0) return false;
+    const name = t.party[pick]?.name ?? '';
+    this.duelSwitch(d, side, pick);
+    side.switchReadyAt = this.time + ai.switchCooldown;
+    this.battle.events.push({ type: 'notice', text: `Steven: "${m.name}, come back! Go, ${name}!"`, seconds: 2 });
+    return true;
+  }
+
+  /** Steven's bag: a Full Restore on a Pokémon (not his ace) low on HP. True when he used one. */
+  private stevenBag(m: Mon, side: DuelSide): boolean {
+    const ai = stevenAi();
+    const st = this.steven;
+    if (st.restoresLeft <= 0 || m.aceForm || m.hp > m.maxHp * ai.restoreAt || m.hp <= 0) return false;
+    st.restoresLeft--;
+    const back = m.maxHp - m.hp;
+    m.hp = m.maxHp;
+    this.battle.cureStatus(m);
+    m.busy = Math.max(m.busy, 0.8);
+    m.visual.flash = 0.8;
+    this.battle.events.push({ type: 'text', mon: m, text: `+${back} HP` });
+    this.battle.events.push({ type: 'notice', text: `Steven used a Full Restore on ${m.name}!`, seconds: 2 });
+    void side;
+    return true;
+  }
+
+  /**
    * One of Steven's Pokémon (src/sim/steven.ts). They battle like a legendary (stepLegendMon: strafing,
    * reading telegraphs, enraged when low). His ace, worn down to CONFIG.steven.transformAt of its HP,
    * changes into its limited form: it glows in its new types' colours, then heals to full, takes its
@@ -4452,7 +4585,7 @@ export class Match {
       if (m.moving) this.setMonWalking(m, false);
       return;
     }
-    this.stepLegendMon(m, foe, dt, c.dodge ?? [0.4, 0.5, 0.65]);
+    this.stepStevenMon(m, foe, dt);
   }
 
   /** The limited form change lands (stepEvolutions): full HP, stronger, cured. */
@@ -5284,7 +5417,7 @@ export class Match {
    */
   fieldParty(t: Trainer): void {
     // Walking out for Steven's battle: everyone stays in their balls until it starts.
-    if (this.steven.state === 'intro' && (this.steven.who === t || this.steven.host === t)) return;
+    if ((this.steven.state === 'intro' || STEVEN_SCENE.has(this.steven.state)) && (this.steven.who === t || this.steven.host === t)) return;
     const limit = (CONFIG.party as typeof CONFIG.party & { fieldLimit?: number }).fieldLimit ?? 99;
     let out = 0;
     for (const m of t.party) {

@@ -4,17 +4,18 @@ import { join } from 'node:path';
 import { loadWorld } from './world';
 import { Match } from '../src/sim/match';
 import { Rng } from '../src/core/rng';
-import { LIMITED_FORM, STEVEN_TEAM, stevenConfig } from '../src/sim/steven';
+import { LIMITED_FORM, STEVEN_TEAM, sceneSeconds, stevenConfig } from '../src/sim/steven';
 import type { Mon } from '../src/sim/entities';
 import type { BattleEvent } from '../src/sim/battle';
 
 describe('Steven', async () => {
   const world = await loadWorld(join(import.meta.dirname, '..', 'assets'));
-  const won = (seed = 5, enabled = true) => {
+  const won = (seed = 5, enabled = true, ticket = true) => {
     const m = new Match({ ground: world.ground(), rng: new Rng(seed), sprites: world.sprites }, [], { humans: [{ name: 'P', starters: ['0006'] }], rivals: 1 });
     m.stevenEnabled = enabled;
     const p = m.player;
     p.party.push(m.makeMon('0448', 50, p, p.x, p.y), m.makeMon('0094', 48, p, p.x, p.y));
+    if (ticket) m.giveItem(p, 'ss-ticket', 1);
     for (const r of m.trainers.filter((t) => !t.visitor && !t.challenger)) m.eliminate(r);
     const events: BattleEvent[] = [];
     const step = (n: number, dt = 0.05) => {
@@ -24,22 +25,73 @@ describe('Steven', async () => {
       }
     };
     step(2);
-    return { m, p, step, events };
+    /** Through his arrival to the question. */
+    const arrive = () => step(Math.ceil(sceneSeconds().arrive / 0.05) + 2);
+    /** Accept, and on through his take-off to the stadium. */
+    const accept = () => {
+      arrive();
+      m.stevenAnswer(true);
+      step(Math.ceil(sceneSeconds().depart / 0.05) + 2);
+    };
+    /** Accept and on into the battle. */
+    const battle = () => {
+      accept();
+      step(Math.ceil((stevenConfig().introSeconds + sceneSeconds().sweep) / 0.05) + 2);
+    };
+    return { m, p, step, events, arrive, accept, battle };
   };
 
-  it('invites the winner, whose win waits for the answer', () => {
-    const { m, step } = won();
+  it('flies in on his Skarmory, lands beside the winner, then asks; the win waits', () => {
+    const { m, p, step, arrive } = won();
+    expect(m.steven.state).toBe('arrive');
+    const host = m.steven.host!;
+    // Riding high, coming in from off-screen; the winner's team back in its balls.
+    expect(host.mount?.fly).toBe(true);
+    expect(host.mount?.mon.dex.startsWith('0227')).toBe(true);
+    expect(Math.hypot(host.x - p.x, host.y - p.y)).toBeGreaterThan(10);
+    expect(p.party.every((x) => x.stowed)).toBe(true);
+    const hold = { x: p.x, y: p.y };
+    arrive();
     expect(m.steven.state).toBe('invite');
+    // Landed near the winner, off the Skarmory, which stands beside him.
+    const meet = m.steven.meet!;
+    expect(Math.hypot(meet.x - p.x, meet.y - p.y)).toBeLessThan(6);
+    expect(host.mount ?? null).toBeNull();
+    expect(Math.hypot(host.x - p.x, host.y - p.y)).toBeLessThan(5);
+    expect(host.party.find((x) => x.dex.startsWith('0227'))!.stowed).toBe(false);
+    // The winner stayed put the whole time.
+    expect(p.x).toBeCloseTo(hold.x, 5);
+    expect(p.y).toBeCloseTo(hold.y, 5);
     expect(m.seats[0]!.outcome).toBeFalsy();
     expect(m.over).toBe(false);
     step(10);
     expect(m.over).toBe(false);
   });
 
-  it('declining gives the win at once; switched off, there is no invitation', () => {
-    const a = won();
+  it('he only comes to a winner with an S.S. Anne Ticket, used up on accepting (kept on declining)', () => {
+    const none = won(5, true, false);
+    expect(none.m.steven.state).toBe('done');
+    expect(none.m.seats[0]!.outcome).toBe('win');
+    const has = (m: Match) => [...m.player.items, ...m.player.held].some((e) => e?.id === 'ss-ticket');
+    const a = won(5);
+    a.arrive();
     a.m.stevenAnswer(false);
-    a.step(2);
+    expect(has(a.m)).toBe(true);
+    const b = won(6);
+    b.accept();
+    expect(has(b.m)).toBe(false);
+    expect(b.m.steven.state).toBe('intro');
+  });
+
+  it('declining: he flies off and the win comes; switched off, there is no invitation', () => {
+    const a = won();
+    a.arrive();
+    a.m.stevenAnswer(false);
+    expect(a.m.steven.state).toBe('leave');
+    a.step(Math.ceil(sceneSeconds().depart / 0.05) + 4);
+    expect(a.m.steven.host?.alive).toBe(false);
+    expect(a.m.trainers.some((t) => t.champion)).toBe(false);
+    expect(a.m.player.party.some((x) => !x.stowed)).toBe(true);
     expect(a.m.seats[0]!.outcome).toBe('win');
     expect(a.m.over).toBe(true);
     const b = won(5, false);
@@ -48,8 +100,8 @@ describe('Steven', async () => {
   });
 
   it('accepting brings the winner to the stadium against six, the ace last and higher', () => {
-    const { m, p, step } = won();
-    m.stevenAnswer(true);
+    const { m, p, step, accept } = won();
+    accept();
     const st = m.stadium!;
     expect(m.steven.state).toBe('intro');
     expect(st.contains(p.x, p.y)).toBe(true);
@@ -66,7 +118,9 @@ describe('Steven', async () => {
     expect(ace.aceForm?.to).toBe(LIMITED_FORM[m.steven.aceBase]);
     // Everyone restored for the battle.
     expect(p.party.every((x) => x.hp === x.maxHp && !x.fainted)).toBe(true);
-    step(Math.ceil(stevenConfig().introSeconds / 0.05) + 2);
+    expect(host.mount ?? null).toBeNull();
+    expect(st.contains(host.x, host.y)).toBe(true);
+    step(Math.ceil((stevenConfig().introSeconds + sceneSeconds().sweep) / 0.05) + 2);
     expect(m.steven.state).toBe('battle');
     const d = m.playerDuel!;
     expect(d.stadium).toBe(true);
@@ -85,9 +139,8 @@ describe('Steven', async () => {
   });
 
   it('his ace, worn down to half, heals to full, changes form, grows and gets stronger', () => {
-    const { m, step } = won(7);
-    m.stevenAnswer(true);
-    step(Math.ceil(stevenConfig().introSeconds / 0.05) + 2);
+    const { m, step, battle } = won(7);
+    battle();
     const host = m.steven.host!;
     const ace = host.party[5] as Mon;
     const before = { ...ace.stats };
@@ -105,9 +158,8 @@ describe('Steven', async () => {
   });
 
   it('beating him sends the ace form home and then the match ends with the win', () => {
-    const { m, p, step, events } = won(9);
-    m.stevenAnswer(true);
-    step(Math.ceil(stevenConfig().introSeconds / 0.05) + 2);
+    const { m, p, step, events, battle } = won(9);
+    battle();
     for (const x of m.steven.host!.party) {
       x.hp = 0;
       x.fainted = true;
@@ -123,9 +175,8 @@ describe('Steven', async () => {
   });
 
   it('losing to him is friendly: patched up, and the win stands', () => {
-    const { m, p, step } = won(11);
-    m.stevenAnswer(true);
-    step(Math.ceil(stevenConfig().introSeconds / 0.05) + 2);
+    const { m, p, step, battle } = won(11);
+    battle();
     for (const x of p.party) {
       x.hp = 0;
       x.fainted = true;
@@ -138,6 +189,57 @@ describe('Steven', async () => {
     expect(m.seats[0]!.outcome).toBe('win');
     expect(m.over).toBe(true);
   });
+  it('his AI: Full Restores on a low Pokémon, never his ace', () => {
+    const { m, step, battle } = won(13);
+    battle();
+    const host = m.steven.host!;
+    const d = m.playerDuel!;
+    const side = d.a.trainer === host ? d.a : d.b;
+    step(30);
+    const out = side.mon!;
+    expect(out).toBeTruthy();
+    expect(out.aceForm).toBeFalsy();
+    const left = m.steven.restoresLeft;
+    expect(left).toBeGreaterThan(0);
+    out.hp = Math.floor(out.maxHp * 0.1);
+    step(2);
+    expect(out.hp).toBe(out.maxHp);
+    expect(m.steven.restoresLeft).toBe(left - 1);
+    // His ace is never restored.
+    const ace = m.steven.ace!;
+    const ai = m as unknown as { stevenBag(x: Mon, s: unknown): boolean };
+    ace.hp = 1;
+    expect(ai.stevenBag(ace, side)).toBe(false);
+  });
+
+  it('his AI switches out of a losing matchup (never into his ace)', () => {
+    const { m, step, battle } = won(15);
+    battle();
+    step(30);
+    const host = m.steven.host!;
+    const d = m.playerDuel!;
+    const side = d.a.trainer === host ? d.a : d.b;
+    const foe = (side === d.a ? d.b : d.a).mon!;
+    // His Skarmory (Steel/Flying) out with only a resisted move, against a Fire-type's Flamethrower.
+    const sk = host.party.find((x) => x.dex.startsWith('0227'))!;
+    if (side.mon && side.mon !== sk) side.mon.stowed = true;
+    side.mon = sk;
+    sk.stowed = false;
+    sk.moves = ['steel-wing'];
+    foe.moves = ['flamethrower'];
+    side.switchReadyAt = 0;
+    d.state = 'fight';
+    const ai = m as unknown as { stevenSwitch(a: Mon, f: Mon, d: unknown, s: unknown): boolean };
+    expect(foe.species.types).toContain('fire');
+    expect(ai.stevenSwitch(sk, foe, d, side)).toBe(true);
+    expect(side.mon).toBeNull();
+    const next = host.party[0]!;
+    expect(next).not.toBe(sk);
+    expect(next).not.toBe(m.steven.ace);
+    // Not again until the cooldown is up.
+    expect(side.switchReadyAt).toBeGreaterThan(m.time);
+  });
+
   it('flying still works on the island with the stadium in the world', () => {
     const m = new Match({ ground: world.ground(), rng: new Rng(4), sprites: world.sprites }, [], { humans: [{ name: 'P', starters: ['0330'] }], rivals: 0 });
     const p = m.player;

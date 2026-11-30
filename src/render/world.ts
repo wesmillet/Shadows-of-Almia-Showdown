@@ -252,12 +252,12 @@ export function drawTrainer(view: View, t: Trainer, rangers: RangerSprites, alph
  */
 function drawRider(view: View, t: Trainer, f: { image: CanvasImageSource; sx: number; sy: number; w: number; h: number; footY: number; flip: boolean }, sx: number, sy: number, s: number, alpha: number): void {
   const ctx = view.ctx;
-  const mt = t.mount as { mon: Mon; fly: boolean };
+  const mt = t.mount as { mon: Mon; fly: boolean; lift?: number };
   const mon = mt.mon;
   const rules = (CONFIG.riding.mounts as Record<string, { seat: number; seatDown?: number; seatUp?: number; back: number; scale?: number; seats?: number[][] }>)[mon.dex.replace(/-shiny$/, '')] ?? { seat: 0.55, back: 0.1 };
   const mul = rules.scale ?? 1;
   const ms = view.spriteScale * monScale(mon) * mul;
-  const lift = mt.fly ? CONFIG.riding.flyLift + Math.sin(performance.now() / 380) * 0.08 : 0;
+  const lift = mt.fly ? (mt.lift ?? CONFIG.riding.flyLift) + Math.sin(performance.now() / 380) * 0.08 : 0;
   // Shadow on the ground under the mount (wider than a trainer's).
   drawSoftShadow(view, sx, sy, Math.max(0.45, bodyRadius(mon.species) * (mt.fly ? 1.1 : 1.3)), mt.fly ? 0.22 : 0.3);
   // Drawn under the rider's own point: the mount's position (online, synced on its own) used to

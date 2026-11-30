@@ -224,7 +224,7 @@
     "_chestCapsComment": "The most of one rare item a chest stack can hold (stored in a match; more stays in the bag). megaStone covers every Mega Stone. Stacks already above a cap stay as they are but take no more.",
     "chestCaps": { "rare-candy": 10, "extraction-voucher": 3, "megaStone": 1, "storm-mask": 1 },
     "_carryCapsComment": "The most of a healing item one trainer can carry in the bag. Shops refuse past it, pickups and a beaten trainer's bag give only what fits (the rest stays behind), and the chest gives back only up to it.",
-    "carryCaps": { "potion": 10, "super-potion": 6, "hyper-potion": 3, "revive": 1, "max-revive": 1, "storm-mask": 1 },
+    "carryCaps": { "potion": 10, "super-potion": 6, "hyper-potion": 3, "revive": 1, "max-revive": 1, "storm-mask": 1, "ss-ticket": 1 },
     "_alphaMegaStoneComment": "The chance an Alpha of a Mega-capable line drops its Mega Stone (item balls also hold one now and then, loot.json).",
     "alphaMegaStoneChance": 0.3
   },
@@ -361,6 +361,12 @@
         "back": 0.22,
         "scale": 1.6
       },
+      "0227": {
+        "kind": "fly",
+        "seat": 0.55,
+        "back": 0.08,
+        "scale": 1.5
+      },
       "0330": {
         "kind": "fly",
         "seat": 0.5,
@@ -435,6 +441,6 @@
     "minDrawnM": 0.9,
     "maxShownM": 6
   },
-  "_stevenComment": "Steven, battled in the stadium (src/sim/steven.ts, src/sim/stadium.ts). After a match its winner (one human, playing alone) is invited with `chance`. He fields six Hoenn Pokémon at `level`, the same for everyone; his ace (sent out last) is at aceLevel and, worn down to transformAt of its HP, heals to full and changes into its limited form (stats x transformStats, drawn transformScale times bigger). allFormsChance: all six start in their limited forms. Beat him and the ace's limited form goes to the winner's PC at prizeLevel. Off on the live server unless STEVEN=1.",
-  "steven": { "chance": 1, "level": 80, "aceLevel": 90, "dodge": [0.4, 0.5, 0.65], "maxLevel": 100, "allFormsChance": 0.05, "transformAt": 0.5, "transformStats": 1.25, "transformScale": 1.4, "prizeLevel": 50, "healBefore": true, "inviteSeconds": 15, "introSeconds": 4.5, "outroSeconds": 5, "look": "colosseum", "aceItem": "leftovers" }
+  "_stevenComment": "Steven, battled in the stadium (src/sim/steven.ts, src/sim/stadium.ts). After a match its winner (one human, playing alone) is invited with `chance`. He fields six Hoenn Pokémon at `level`, the same for everyone; his ace (sent out last) is at aceLevel and, worn down to transformAt of its HP, heals to full and changes into its limited form (stats x transformStats, drawn transformScale times bigger). allFormsChance: all six start in their limited forms. Beat him and the ace's limited form goes to the winner's PC at prizeLevel. Off on the live server unless STEVEN=1. He only comes to a winner carrying `ticket` (the S.S. Anne Ticket, found in item balls and from wild knockouts; used up when they accept). He arrives by flying in on his Skarmory and landing beside the winner (arriveSeconds), takes off again after their answer (departSeconds), and the stadium intro opens with the camera sweeping down to the field (sweepSeconds). ai: his battle AI, sharper than other trainers' (dodge chance and cooldown by phase, seconds between moves by phase, grace before attacking a Pokémon just sent out, lead when aiming at a moving foe, switching out of a losing matchup every switchCooldown seconds at most, fullRestores used below restoreAt of HP on any but his ace).",
+  "steven": { "chance": 1, "level": 80, "aceLevel": 90, "maxLevel": 100, "allFormsChance": 0.05, "transformAt": 0.5, "transformStats": 1.25, "transformScale": 1.4, "prizeLevel": 50, "healBefore": true, "inviteSeconds": 15, "introSeconds": 4.5, "outroSeconds": 5, "arriveSeconds": 7, "departSeconds": 2.4, "sweepSeconds": 2.2, "look": "colosseum", "aceItem": "leftovers", "ticket": "ss-ticket", "ai": { "dodge": [0.8, 0.88, 0.95], "dodgeCd": [0.8, 0.6, 0.45], "busy": [[0.3, 0.5], [0.22, 0.4], [0.15, 0.3]], "grace": 0.5, "lead": 0.6, "switchCooldown": 9, "fullRestores": 2, "restoreAt": 0.25 } }
 }

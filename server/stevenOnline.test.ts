@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { loadWorld } from './world';
 import { Room } from './room';
-import { stevenConfig } from '../src/sim/steven';
+import { sceneSeconds, stevenConfig } from '../src/sim/steven';
 
 describe('Steven online', async () => {
   const world = await loadWorld(join(import.meta.dirname, '..', 'assets'));
@@ -16,6 +16,7 @@ describe('Steven online', async () => {
     const m = room.match;
     const p = m.player;
     p.party.push(m.makeMon('0448', 50, p, p.x, p.y));
+    m.giveItem(p, 'ss-ticket', 1);
     const run = (seconds: number) => {
       for (let i = 0; i < seconds * 60 && !room.closed; i++) room.step();
     };
@@ -27,11 +28,16 @@ describe('Steven online', async () => {
 
   it('invites, takes the answer as a command, and stores the prize on a win', () => {
     const { room, m, run, stored, sent } = make();
+    expect(m.steven.state).toBe('arrive');
+    expect(room.match.steven.view().meet).toBeTruthy();
+    run(sceneSeconds().arrive + 0.2);
     expect(m.steven.state).toBe('invite');
     expect(sent.some((x) => x.t === 'end')).toBe(false);
     room.receive('u1', { t: 'cmd', c: 'steven', a: [1], n: 1 } as never);
+    expect(m.steven.state).toBe('depart');
+    run(sceneSeconds().depart + 0.2);
     expect(m.steven.state).toBe('intro');
-    run(stevenConfig().introSeconds + 0.5);
+    run(stevenConfig().introSeconds + sceneSeconds().sweep + 0.5);
     expect(m.steven.state).toBe('battle');
     for (const x of m.steven.host!.party) {
       x.hp = 0;
@@ -47,8 +53,9 @@ describe('Steven online', async () => {
 
   it('leaving during the battle keeps the win (no prize)', () => {
     const { room, m, run, stored, sent } = make();
+    run(sceneSeconds().arrive + 0.2);
     room.receive('u1', { t: 'cmd', c: 'steven', a: [1], n: 1 } as never);
-    run(stevenConfig().introSeconds + 0.5);
+    run(sceneSeconds().depart + stevenConfig().introSeconds + sceneSeconds().sweep + 0.5);
     room.receive('u1', { t: 'leave' } as never);
     run(0.5);
     expect(sent.find((x) => x.t === 'end')?.outcome).toBe('win');

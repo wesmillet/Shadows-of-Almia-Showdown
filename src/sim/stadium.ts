@@ -82,10 +82,11 @@ export class Stadium {
     return { x0: this.ox, y0: this.oy, x1: this.ox + this.cols, y1: this.oy + this.rows };
   }
 
-  /** Draws the stadium's picture where it lies (browser only; the server never draws). */
-  draw(view: View): void {
-    const vis = view.visibleTiles();
-    if (vis.x1 < this.ox || vis.x0 > this.ox + this.cols || vis.y1 < this.oy || vis.y0 > this.oy + this.rows) return;
+  /**
+   * Starts loading its picture (the screen calls this as Steven arrives, so the stadium is there the
+   * moment the white wipe clears; it used to come in a beat late, Steven alone on a blank screen).
+   */
+  preload(): void {
     if (typeof Image === 'undefined') return;
     if (!this.image || this.imageLook !== this.look) {
       const img = new Image();
@@ -93,7 +94,20 @@ export class Stadium {
       this.image = img;
       this.imageLook = this.look;
     }
-    if (!this.image.complete || !this.image.naturalWidth) return;
+  }
+
+  /** Whether its picture is ready to draw. */
+  get ready(): boolean {
+    return !!this.image && this.imageLook === this.look && this.image.complete && this.image.naturalWidth > 0;
+  }
+
+  /** Draws the stadium's picture where it lies (browser only; the server never draws). */
+  draw(view: View): void {
+    const vis = view.visibleTiles();
+    if (vis.x1 < this.ox || vis.x0 > this.ox + this.cols || vis.y1 < this.oy || vis.y0 > this.oy + this.rows) return;
+    if (typeof Image === 'undefined') return;
+    this.preload();
+    if (!this.image || !this.image.complete || !this.image.naturalWidth) return;
     const ctx = view.ctx;
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.image, Math.round(view.toScreenX(this.ox)), Math.round(view.toScreenY(this.oy)), this.cols * view.pxPerTile, this.rows * view.pxPerTile);

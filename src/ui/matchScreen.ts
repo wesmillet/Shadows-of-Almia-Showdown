@@ -3302,7 +3302,8 @@ export class MatchScreen implements Screen {
     const st = this.match.steven;
     if (!st.who) return false;
     if (STEVEN_SCENE.has(st.state)) return true;
-    return st.state === 'intro' && this.stevenClock.t < sceneSeconds().sweep;
+    // The whole stadium intro, the banner included: the battle's HUD comes in with the battle.
+    return st.state === 'intro';
   }
 
   /** Where the camera looks during his scene: between the winner and where he lands. */
@@ -3325,6 +3326,8 @@ export class MatchScreen implements Screen {
       c.t = st.t;
       this.stevenSkip = false;
       this.stevenPick = 0;
+      // Load the stadium's picture while he talks, not when the wipe clears.
+      if (STEVEN_SCENE.has(st.state)) this.match.stadium?.preload();
     } else {
       c.t += dt;
       if (Math.abs(c.t - st.t) > 0.35) c.t = st.t;
@@ -3397,7 +3400,10 @@ export class MatchScreen implements Screen {
       // Taking you away: the screen washes white as he climbs.
       if (st.state === 'depart') drawWash(v, (t - (sc.depart - 0.8)) / 0.7);
     }
-    if (this.stevenIntro) {
+    if (this.stevenIntro && !this.match.stadium?.ready) {
+      // Still loading (a slow connection): the screen stays white until the stadium can show.
+      drawWash(v, 1);
+    } else if (this.stevenIntro) {
       this.stevenIntro.t += dt;
       const it = this.stevenIntro.t;
       // Out of the white, the camera sweeps down the stands; then the banner.

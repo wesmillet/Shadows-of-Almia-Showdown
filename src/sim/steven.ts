@@ -217,8 +217,9 @@ export class StevenChallenge {
     this.quietParty(p);
     this.meet = this.findMeet(p);
     const side = this.meet.x >= p.x ? 1 : -1;
-    // From high up on the meeting spot's far side, so he sweeps in toward the winner.
-    this.from = { x: this.meet.x + side * 15, y: this.meet.y - 10, side };
+    // From off-screen on the meeting spot's side, gliding in level with it (coming down from high
+    // above, he was off the top of the frame: only Skarmory's feet showed under the bar).
+    this.from = { x: this.meet.x + side * 16, y: this.meet.y - 1, side };
     const host = m.makeTrainer('Steven', 'steven', false, this.from.x, this.from.y);
     host.visitor = true;
     host.champion = true;
@@ -251,12 +252,18 @@ export class StevenChallenge {
     }
   }
 
-  /** A spot about three tiles from the winner where he and his Skarmory can stand. */
+  /**
+   * A spot about three tiles from the winner where he and his Skarmory can stand, beside them
+   * rather than above (he glides in from the side), with open ground around and above it: a tree
+   * or wall there hid half of the Skarmory.
+   */
   private findMeet(p: Trainer): { x: number; y: number } {
     const g = this.m.ground;
-    const ok = (x: number, y: number) => canStand(g, x, y, 0.3) && canStand(g, x + 1.7, y + 0.1, 0.3) && canStand(g, x - 1.7, y + 0.1, 0.3);
-    for (const r of [3.2, 2.4, 4.2, 1.8, 5.5]) {
-      for (const a of [-90, -60, -120, -30, -150, 0, 180, 30, 150, 60, 120, 90]) {
+    const open = (x: number, y: number) => canStand(g, x, y, 0.3);
+    const ok = (x: number, y: number) =>
+      [[0, 0], [1.7, 0.1], [-1.7, 0.1], [0, -1], [1.7, -1], [-1.7, -1], [0, -2], [1.7, -2], [-1.7, -2], [0.9, 1], [-0.9, 1]].every(([dx, dy]) => open(x + (dx as number), y + (dy as number)));
+    for (const r of [3.0, 3.6, 2.6, 4.2, 5.0]) {
+      for (const a of [0, 180, -25, -155, 25, 155, -50, -130, 50, 130, -90, 90]) {
         const x = p.x + Math.cos((a * Math.PI) / 180) * r;
         const y = p.y + Math.sin((a * Math.PI) / 180) * r;
         if (ok(x, y)) return { x, y };
@@ -353,8 +360,8 @@ export class StevenChallenge {
       // Swooping in: eased toward the spot, curving a little, coming down from high up.
       const u = (t - ARRIVE.flyFrom) / (ARRIVE.flyTo - ARRIVE.flyFrom);
       const e = ease(u);
-      const bend = Math.sin(Math.PI * Math.min(1, Math.max(0, u))) * 2.2;
-      this.glide(from.x + (meet.x - from.x) * e, from.y + (meet.y - from.y) * e + bend, 7 + (fly - 7) * e);
+      const bend = Math.sin(Math.PI * Math.min(1, Math.max(0, u))) * 0.8;
+      this.glide(from.x + (meet.x - from.x) * e, from.y + (meet.y - from.y) * e + bend, 3.2 + (fly - 3.2) * e);
       // Facing the way it flies (not the curve's wobble), turning to the winner for the last stretch.
       host.dir = u < 0.75 ? dirFromVector(meet.x - from.x, meet.y - from.y, host.dir) : dirFromVector(p.x - host.x, p.y - host.y, host.dir);
     } else if (t < ARRIVE.land) {
@@ -420,9 +427,10 @@ export class StevenChallenge {
     const u = Math.min(1, (t - start) / 1.6);
     const side = this.from?.side ?? 1;
     const e = u * u;
-    const sx = (this.meet?.x ?? host.x) + side * 14 * e;
-    const sy = (this.meet?.y ?? host.y) - 9 * e;
-    this.glide(sx, sy, CONFIG.riding.flyLift + 6 * e);
+    // Away across the screen, climbing a little (straight up, he left through the top bar).
+    const sx = (this.meet?.x ?? host.x) + side * 17 * e;
+    const sy = (this.meet?.y ?? host.y) - 1.2 * e;
+    this.glide(sx, sy, CONFIG.riding.flyLift + 2.2 * e);
   }
 
   /** The winner's answer (Space or the button: yes; Esc: no). Unanswered, the invitation is accepted. */

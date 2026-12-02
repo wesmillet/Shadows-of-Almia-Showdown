@@ -17,7 +17,7 @@ import { changelogUnseen, openChangelog } from './changelog';
 import { ACHIEVEMENTS_ON, LEVELS_ON } from '../net/progression';
 import { incomingTrades, openTrades, openTrainerCard } from './tradeMenu';
 import { ASSET_ROOT } from '../sprites/assets';
-import { backdrop, button, heading, hit, INK, panel, text, wrapText, type GameContext, type Screen } from './screens';
+import { backdrop, button, fitSize, heading, hit, INK, panel, text, uiFont, wrapText, type GameContext, type Screen } from './screens';
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -122,7 +122,13 @@ const TEASER_SOLID = true;
 /** How fast the six move and their colours drift (1 = game speed). */
 const TEASER_SPEED = 0.5;
 interface TeaserMon { base: string; baseName: string; form: string; w: number; h: number; ground: number; baseDurations: number[]; formDurations: number[]; from: number[]; to: number[] }
-const teaser: { team: TeaserMon[]; img: Map<string, HTMLImageElement>; steven: HTMLImageElement | null; asked: boolean } = { team: [], img: new Map(), steven: null, asked: false };
+/**
+ * How the panel looks once Steven is live (the server's hello says so): 'spot' (Steven in the middle,
+ * his six veiled round him), 'arrival' (Steven flying in on his Skarmory at dusk) or 'ticket' (the
+ * S.S. Anne Ticket you need, with Steven beside it). All three say how to meet him.
+ */
+const LIVE_LOOK: 'spot' | 'arrival' | 'ticket' = 'arrival';
+const teaser: { team: TeaserMon[]; img: Map<string, HTMLImageElement>; steven: HTMLImageElement | null; ticket: HTMLImageElement | null; asked: boolean } = { team: [], img: new Map(), steven: null, ticket: null, asked: false };
 function loadTeaser(): void {
   if (teaser.asked) return;
   teaser.asked = true;
@@ -137,6 +143,9 @@ function loadTeaser(): void {
   const st = new Image();
   st.src = `${ASSET_ROOT}ui/teaser/trainer.png`;
   st.onload = () => (teaser.steven = st);
+  const tk = new Image();
+  tk.src = `${ASSET_ROOT}items/ss-ticket.png`;
+  tk.onload = () => (teaser.ticket = tk);
 }
 const teaseCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
 
@@ -319,6 +328,8 @@ export class OnlineScreen implements Screen {
     const cx = px + pw / 2;
     // Live (the server's hello says Steven is on): he is revealed by name and in full; his team stays veiled.
     const live = !!this.net.hello?.steven;
+    if (live && LIVE_LOOK === 'arrival') return this.drawArrival(px, py, pw, ph);
+    if (live && LIVE_LOOK === 'ticket') return this.drawTicketLook(px, py, pw, ph);
     text(v, live ? '★ NOW LIVE ★' : '★ A NEW CHALLENGE ★', cx, py + 18 * s, 10, { align: 'center', color: live ? '#ffd34a' : '#8fd0ff', shadow: false });
     text(v, live ? 'Champion Steven awaits' : "Hoenn's finest enters the battle", cx, py + 36 * s, 14, { align: 'center', color: '#e8ecf8', shadow: false, maxWidth: pw - 24 * s });
     const team = teaser.team;
@@ -430,7 +441,222 @@ export class OnlineScreen implements Screen {
     }
     h.restore();
     // Once he is live on this server (the server's hello says so): how to meet him, not "coming soon".
-    text(v, live ? 'WIN A MATCH TO FACE HIM' : 'COMING SOON', cx, py + ph - 14 * s, 11, { align: 'center', color: '#8fd0ff', shadow: false });
+    if (live) this.ticketFooter(cx, py + ph - 14 * s, pw - 20 * s);
+    else text(v, 'COMING SOON', cx, py + ph - 14 * s, 11, { align: 'center', color: '#8fd0ff', shadow: false });
+  }
+
+  /** The panel's frame (the live-event style), shared by the live looks. */
+  private teaserFrame(px: number, py: number, pw: number, ph: number, fill: string | CanvasGradient): void {
+    const s = this.ctx.view.baseScale;
+    const h = this.ctx.view.hud;
+    h.save();
+    h.fillStyle = fill;
+    h.fillRect(px, py, pw, ph);
+    h.strokeStyle = '#9aa6c8';
+    h.lineWidth = Math.max(2, Math.round(3 * s));
+    h.strokeRect(px + 1.5 * s, py + 1.5 * s, pw - 3 * s, ph - 3 * s);
+    h.strokeStyle = 'rgba(154,166,200,0.35)';
+    h.lineWidth = Math.max(1, Math.round(s));
+    h.strokeRect(px + 6 * s, py + 6 * s, pw - 12 * s, ph - 12 * s);
+    h.restore();
+  }
+
+  /** How to meet him, with the ticket: "[ticket] HOLD AN S.S. ANNE TICKET AND WIN". */
+  private ticketFooter(cx: number, y: number, maxW: number): void {
+    const v = this.ctx.view;
+    const s = v.baseScale;
+    const h = v.hud;
+    const label = 'HOLD AN S.S. ANNE TICKET AND WIN';
+    const icon = Math.round(16 * s);
+    const gap = 4 * s;
+    const size = fitSize(v, label, 11, maxW - icon - gap);
+    h.save();
+    h.font = uiFont(size * s);
+    const tw = h.measureText(label).width;
+    h.restore();
+    const x0 = cx - (tw + icon + gap) / 2;
+    if (teaser.ticket) {
+      h.save();
+      h.imageSmoothingEnabled = false;
+      h.drawImage(teaser.ticket, Math.round(x0), Math.round(y - icon / 2 - 1 * s), icon, icon);
+      h.restore();
+    }
+    text(v, label, x0 + icon + gap, y, size, { color: '#8fd0ff', shadow: false });
+  }
+
+  /** Steven himself (frame fr of trainer.png) at scale ss, his feet at (x, y), with the passing shine. */
+  private teaserSteven(x: number, y: number, ss: number, fr: number): void {
+    if (!teaser.steven || !teaseCanvas) return;
+    const h = this.ctx.view.hud;
+    teaseCanvas.width = 18;
+    teaseCanvas.height = 34;
+    const c = teaseCanvas.getContext('2d') as CanvasRenderingContext2D;
+    c.clearRect(0, 0, 18, 34);
+    c.drawImage(teaser.steven, fr * 18, 0, 18, 34, 0, 0, 18, 34);
+    const sweep = (this.t % 3.2) / 0.8;
+    if (sweep < 1) {
+      const band = -14 + sweep * 46;
+      const lg = c.createLinearGradient(band - 3, band - 6, band + 3, band + 6);
+      lg.addColorStop(0, 'rgba(255,255,255,0)');
+      lg.addColorStop(0.5, 'rgba(255,255,255,0.55)');
+      lg.addColorStop(1, 'rgba(255,255,255,0)');
+      c.globalCompositeOperation = 'source-atop';
+      c.fillStyle = lg;
+      c.fillRect(0, 0, 18, 34);
+      c.globalCompositeOperation = 'source-over';
+    }
+    h.save();
+    h.imageSmoothingEnabled = false;
+    h.drawImage(teaseCanvas, Math.round(x - 9 * ss), Math.round(y - 33 * ss), 18 * ss, 34 * ss);
+    h.restore();
+  }
+
+  /** LIVE_LOOK 'arrival': Steven rides his Skarmory in over the island at dusk. */
+  private drawArrival(px: number, py: number, pw: number, ph: number): void {
+    const v = this.ctx.view;
+    const s = v.baseScale;
+    const h = v.hud;
+    const sky = h.createLinearGradient(0, py, 0, py + ph);
+    sky.addColorStop(0, '#141a3a');
+    sky.addColorStop(0.55, '#5a3a6e');
+    sky.addColorStop(0.8, '#e0815a');
+    sky.addColorStop(1, '#f2b46a');
+    this.teaserFrame(px, py, pw, ph, sky);
+    const cx = px + pw / 2;
+    h.save();
+    h.beginPath();
+    h.rect(px + 6 * s, py + 6 * s, pw - 12 * s, ph - 12 * s);
+    h.clip();
+    // stars fading toward the horizon, the setting sun and the island's outline
+    for (let k = 0; k < 18; k++) {
+      const sx = px + (((k * 61 + 17) % 100) / 100) * pw;
+      const sy = py + 10 * s + ((k * 37 + 11) % 60) / 100 * ph * 0.45;
+      h.globalAlpha = 0.35 + 0.35 * Math.sin(this.t * 2 + k * 1.7);
+      h.fillStyle = '#e8ecf8';
+      h.fillRect(Math.round(sx), Math.round(sy), Math.max(1, Math.round(s)), Math.max(1, Math.round(s)));
+    }
+    h.globalAlpha = 1;
+    const hy = py + ph - 42 * s;
+    const sun = h.createRadialGradient(cx + 40 * s, hy, 4 * s, cx + 40 * s, hy, 46 * s);
+    sun.addColorStop(0, 'rgba(255,226,150,0.95)');
+    sun.addColorStop(0.35, 'rgba(255,170,100,0.55)');
+    sun.addColorStop(1, 'rgba(255,140,90,0)');
+    h.fillStyle = sun;
+    h.fillRect(px, hy - 50 * s, pw, 60 * s);
+    h.fillStyle = '#1a1430';
+    h.beginPath();
+    h.moveTo(px, hy + 4 * s);
+    const hill = [[0, 2], [0.12, -6], [0.22, -3], [0.3, -14], [0.36, -10], [0.42, -18], [0.47, -12], [0.55, -4], [0.7, -8], [0.82, 0], [1, 3]];
+    for (const [u, dy] of hill) h.lineTo(px + (u as number) * pw, hy + (dy as number) * s);
+    h.lineTo(px + pw, py + ph);
+    h.lineTo(px, py + ph);
+    h.closePath();
+    h.fill();
+    // the castle's towers on the ridge
+    for (const [u, tw, th] of [[0.4, 5, 16], [0.44, 4, 12], [0.37, 3, 9]] as const) h.fillRect(Math.round(px + u * pw), Math.round(hy - (th + 10) * s), Math.round(tw * s), Math.round((th + 6) * s));
+    // Skarmory gliding in, Steven on its back (drawn behind its body, as in the match)
+    const sk = teaser.img.get('0227');
+    const m = teaser.team.find((x) => x.base === '0227');
+    const ss = Math.max(3, Math.round(3 * s));
+    const bob = Math.sin(this.t * 2.2) * 3 * s;
+    const fx = cx - 36 * s + Math.sin(this.t * 0.5) * 10 * s;
+    const fy = py + ph * 0.76 + bob;
+    h.fillStyle = 'rgba(0,0,0,0.25)';
+    h.beginPath();
+    h.ellipse(fx, hy + 10 * s, 16 * s, 3 * s, 0, 0, Math.PI * 2);
+    h.fill();
+    if (sk && m) {
+      const durs = m.baseDurations;
+      const total = durs.reduce((x, y) => x + y, 0) || 1;
+      let tick = Math.floor(this.t * 60) % total;
+      let f = 0;
+      while (f < durs.length - 1 && tick >= (durs[f] as number)) tick -= durs[f++] as number;
+      // the seat: his feet hidden behind its body, his top half above its back
+      this.teaserSteven(fx, fy - 6 * ss, Math.max(2, Math.round(2 * s)), 0);
+      h.save();
+      h.imageSmoothingEnabled = false;
+      h.drawImage(sk, f * m.w, 0, m.w, m.h, Math.round(fx - (m.w * ss) / 2), Math.round(fy - m.ground * ss), m.w * ss, m.h * ss);
+      h.restore();
+    } else this.teaserSteven(fx, fy, Math.max(2, Math.round(2 * s)), 0);
+    h.restore();
+    text(v, '★ NOW LIVE ★', cx, py + 18 * s, 10, { align: 'center', color: '#ffd34a', shadow: false });
+    text(v, 'Champion Steven has landed', cx, py + 36 * s, 14, { align: 'center', color: '#ffffff', shadow: true, maxWidth: pw - 24 * s });
+    h.save();
+    h.fillStyle = 'rgba(10,12,28,0.72)';
+    h.fillRect(px + 6 * s, py + ph - 24 * s, pw - 12 * s, 18 * s);
+    h.restore();
+    this.ticketFooter(cx, py + ph - 14 * s, pw - 20 * s);
+  }
+
+  /** LIVE_LOOK 'ticket': the S.S. Anne Ticket, big and shining, with Steven beside it. */
+  private drawTicketLook(px: number, py: number, pw: number, ph: number): void {
+    const v = this.ctx.view;
+    const s = v.baseScale;
+    const h = v.hud;
+    this.teaserFrame(px, py, pw, ph, 'rgba(16,18,34,0.95)');
+    const cx = px + pw / 2;
+    const my = py + ph / 2 + 6 * s;
+    h.save();
+    h.beginPath();
+    h.rect(px + 6 * s, py + 6 * s, pw - 12 * s, ph - 12 * s);
+    h.clip();
+    // light rays turning slowly behind the ticket
+    const tx = cx - 34 * s;
+    h.translate(tx, my);
+    h.rotate(this.t * 0.25);
+    for (let k = 0; k < 10; k++) {
+      h.rotate(Math.PI / 5);
+      h.fillStyle = k % 2 ? 'rgba(143,208,255,0.10)' : 'rgba(255,211,74,0.10)';
+      h.beginPath();
+      h.moveTo(0, 0);
+      h.lineTo(120 * s, -14 * s);
+      h.lineTo(120 * s, 14 * s);
+      h.closePath();
+      h.fill();
+    }
+    h.setTransform(1, 0, 0, 1, 0, 0);
+    h.restore();
+    h.save();
+    h.beginPath();
+    h.rect(px + 6 * s, py + 6 * s, pw - 12 * s, ph - 12 * s);
+    h.clip();
+    if (teaser.ticket) {
+      const k = Math.max(3, Math.round(3.5 * s));
+      const bob = Math.sin(this.t * 2) * 3 * s;
+      h.imageSmoothingEnabled = false;
+      h.translate(Math.round(tx), Math.round(my + bob));
+      h.rotate(-0.12 + Math.sin(this.t * 1.3) * 0.04);
+      h.drawImage(teaser.ticket, -16 * k, -16 * k, 32 * k, 32 * k);
+      // a glint crossing it every few seconds
+      const g = (this.t % 2.6) / 0.6;
+      if (g < 1) {
+        h.globalCompositeOperation = 'lighter';
+        h.globalAlpha = 0.5 * Math.sin(g * Math.PI);
+        h.fillStyle = '#ffffff';
+        h.beginPath();
+        const gx = -16 * k + g * 32 * k;
+        h.moveTo(gx - 3 * k, -10 * k);
+        h.lineTo(gx + 1 * k, -10 * k);
+        h.lineTo(gx - 1 * k, 10 * k);
+        h.lineTo(gx - 5 * k, 10 * k);
+        h.closePath();
+        h.fill();
+      }
+    }
+    h.restore();
+    const r = this.t % 7;
+    const fr = r < 3.5 ? 0 : r < 3.75 ? 1 : r < 6 ? 2 : 3;
+    const gy = py + ph - 30 * s;
+    h.save();
+    h.fillStyle = 'rgba(0,0,0,0.35)';
+    h.beginPath();
+    h.ellipse(cx + 54 * s, gy + 4 * s, 10 * s, 3 * s, 0, 0, Math.PI * 2);
+    h.fill();
+    h.restore();
+    this.teaserSteven(cx + 54 * s, gy + 4 * s, Math.max(2, Math.round(2 * s)), fr);
+    text(v, '★ NOW LIVE ★', cx, py + 18 * s, 10, { align: 'center', color: '#ffd34a', shadow: false });
+    text(v, 'The Champion is waiting', cx, py + 36 * s, 14, { align: 'center', color: '#e8ecf8', shadow: false, maxWidth: pw - 24 * s });
+    this.ticketFooter(cx, py + ph - 14 * s, pw - 20 * s);
   }
 
   /** The live-event panels drawn last frame (a contest's opens the leaderboard). */

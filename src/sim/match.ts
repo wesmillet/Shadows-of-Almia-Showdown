@@ -263,6 +263,8 @@ export class Match {
    * but the live server); offline it is on in tester mode or with ?steven=1 in the address.
    */
   stevenEnabled = isDev() || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('steven') === '1');
+  /** Who may be challenged (online: signed-in players only, server/room.ts); unset, anyone. */
+  stevenAllowed: ((t: Trainer) => boolean) | null = null;
   readonly steven: StevenChallenge = new StevenChallenge(this);
   /** The stadium past the island's east edge. */
   get stadium(): Stadium | null {
@@ -2028,6 +2030,10 @@ export class Match {
       }
       if (!t.alive || t.downUntil != null || t.visitor || t.hidden || t.challenger) continue;
       if (t.duelId) continue;
+      if (this.steven.protects(t)) {
+        t.stormT = 0;
+        continue;
+      }
       if (this.isDark(t.x, t.y)) {
         t.stormT = (t.stormT ?? 0) + dt;
         if (t.stormT >= this.trainerStormSeconds(t)) this.collapseInStorm(t);
@@ -3829,7 +3835,7 @@ export class Match {
       if (m.boss || m.shadow || m.npc) continue;
       // A trainer battle the darkness closes over is fought out as it was: its Pokémon are not
       // lulled to sleep or hurt by bad dreams (one already asleep from the dark wakes for it).
-      if (m.duelId) {
+      if (m.duelId || this.steven.protects(m.owner)) {
         m.inDark = false;
         m.drowsy = 0;
         if (m.status === 'sleep' && m.statusTimer > 1e8) this.battle.cureStatus(m);

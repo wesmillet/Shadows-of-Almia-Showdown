@@ -293,7 +293,7 @@ export function choiceWidth(v: View): number {
  * The choice beside the dialogue box: Battle! and Not now, the first picked, and how long until it
  * is taken as a yes. Returns the two rows' rectangles (for clicks and taps).
  */
-export function drawChoice(v: View, box: Rect, left: number, time: number): { yes: Rect; no: Rect } {
+export function drawChoice(v: View, box: Rect, left: number, time: number, pick = 0): { yes: Rect; no: Rect } {
   const h = v.hud;
   const s = v.baseScale;
   const W = choiceWidth(v) - 14 * s;
@@ -311,19 +311,20 @@ export function drawChoice(v: View, box: Rect, left: number, time: number): { ye
   const row = (H - 16 * s) / 2;
   const yes: Rect = { x: x + 8 * s, y: y + 8 * s, w: W - 16 * s, h: row };
   const no: Rect = { x: x + 8 * s, y: y + 8 * s + row, w: W - 16 * s, h: row };
+  const sel = pick === 0 ? yes : no;
   h.fillStyle = 'rgba(95,211,200,0.25)';
   h.beginPath();
-  h.roundRect(yes.x, yes.y + 2 * s, yes.w, yes.h - 4 * s, 6 * s);
+  h.roundRect(sel.x, sel.y + 2 * s, sel.w, sel.h - 4 * s, 6 * s);
   h.fill();
   h.font = uiFont(19 * s);
   h.textBaseline = 'middle';
   h.textAlign = 'left';
   h.fillStyle = '#c0392b';
   const nudge = Math.sin(time * 6) * 2 * s;
-  h.fillText('▶', yes.x + 8 * s + nudge, yes.y + yes.h / 2);
-  h.fillStyle = '#1b2433';
+  h.fillText('▶', sel.x + 8 * s + nudge, sel.y + sel.h / 2);
+  h.fillStyle = pick === 0 ? '#1b2433' : '#5b6678';
   h.fillText('Battle!', yes.x + 32 * s, yes.y + yes.h / 2);
-  h.fillStyle = '#5b6678';
+  h.fillStyle = pick === 1 ? '#1b2433' : '#5b6678';
   h.fillText('Not now', no.x + 32 * s, no.y + no.h / 2);
   h.font = uiFont(11 * s);
   h.textAlign = 'right';

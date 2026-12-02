@@ -162,6 +162,12 @@ export class Room implements RoomHandle {
     // A private match keeps nothing: no Extraction Voucher reaches a PC and no chest change is saved.
     this.match.keepsResults = this.mode !== 'private';
     this.match.stevenEnabled = !!hooks.steven && this.mode !== 'private';
+    // Only a signed-in player: his prize goes to the account's PC, and a guest has none (a guest's
+    // win used to say it was sent to the PC and drop it).
+    this.match.stevenAllowed = (t) => {
+      for (const [key, p] of this.players) if (p.seat.trainer === t) return key.startsWith('u');
+      return false;
+    };
     // Testing (DEV_CLUSTER=1, never on the live server): every player starts beside the first.
     if (hooks.cluster && this.match.seats.length > 1) {
       const first = (this.match.seats[0] as Seat).trainer;

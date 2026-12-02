@@ -7,11 +7,11 @@ import { sceneSeconds, stevenConfig } from '../src/sim/steven';
 
 describe('Steven online', async () => {
   const world = await loadWorld(join(import.meta.dirname, '..', 'assets'));
-  const make = (steven = true, mode = 'casual') => {
+  const make = (steven = true, mode = 'casual', key = 'u1') => {
     const stored: Array<{ key: string; dex: string; via?: string }> = [];
     const sent: Array<{ t: string; outcome?: string }> = [];
     const hooks = { rareChest: false, steven, chestLoad: () => null, chestSave: () => {}, extracted: (key: string, mon: { dex: string }, _id: string, via?: string) => stored.push({ key, dex: mon.dex, via }) };
-    const peer = { key: 'u1', name: 'A', send: (m: { t: string; outcome?: string }) => sent.push(m) };
+    const peer = { key, name: 'A', send: (m: { t: string; outcome?: string }) => sent.push(m) };
     const room = new Room(world, [{ name: 'A', starter: '0006', peer }], 6, 21, hooks as never, () => {}, { mode } as never);
     const m = room.match;
     const p = m.player;
@@ -61,6 +61,12 @@ describe('Steven online', async () => {
     expect(sent.find((x) => x.t === 'end')?.outcome).toBe('win');
     expect(stored).toHaveLength(0);
     expect(m.steven.state).toBe('done');
+  });
+
+  it('a guest (no account, so no PC for the prize) gets no challenge and keeps the ticket', () => {
+    const { m, sent } = make(true, 'casual', 'g1');
+    expect(m.steven.state).toBe('done');
+    expect(sent.find((x) => x.t === 'end')?.outcome).toBe('win');
   });
 
   it('switched off (STEVEN=0) or in a private match: the win comes at once', () => {

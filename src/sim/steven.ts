@@ -163,10 +163,14 @@ export class StevenChallenge {
     if (this.state !== 'none') return seat.trainer === this.who;
     const m = this.m;
     const t = seat.trainer;
-    if (!m.stevenEnabled || !t.alive || t.team !== undefined || !t.party.some((x) => !x.captured) || !this.hasTicket(t)) {
+    if (!m.stevenEnabled || !t.alive || t.team !== undefined || !t.party.some((x) => !x.captured) || !this.hasTicket(t) || (m.stevenAllowed && !m.stevenAllowed(t))) {
       this.state = 'done';
       return false;
     }
+    // Still in a battle (a wild legendary, the last rival's battle winding down) or knocked down: the
+    // win waits and he comes once that is over (this is asked again every step). He used to land
+    // in the middle of it.
+    if (t.duelId !== undefined || t.downUntil != null) return true;
     if (!m.rng.chance(stevenConfig().chance)) {
       this.state = 'done';
       return false;
@@ -208,6 +212,7 @@ export class StevenChallenge {
     const m = this.m;
     if (m.controlled) m.releaseControl();
     if (p.mount && canStand(m.ground, p.x, p.y, 0.3)) m.dismount(p, true);
+    p.stormT = 0;
     this.hold = { x: p.x, y: p.y };
     this.quietParty(p);
     this.meet = this.findMeet(p);
@@ -678,6 +683,15 @@ export class StevenChallenge {
     if (!this.result) this.result = 'declined';
     this.setState('done');
     return true;
+  }
+
+  /**
+   * While he is here (flying in, talking, the battle): the challenger and Steven are out of the
+   * storm's reach, their Pokémon too. The winner is held still through his scene, and standing in
+   * the dark they used to pass out partway through, be dragged off and knocked out of the match.
+   */
+  protects(t: Trainer | null | undefined): boolean {
+    return !!t && this.state !== 'none' && this.state !== 'done' && (t === this.who || t === this.host);
   }
 
   /** The challenger is in the stadium (the screen keeps the camera there, and nothing there is dark). */

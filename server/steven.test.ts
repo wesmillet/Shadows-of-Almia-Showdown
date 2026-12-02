@@ -240,6 +240,44 @@ describe('Steven', async () => {
     expect(side.switchReadyAt).toBeGreaterThan(m.time);
   });
 
+  it('standing in the darkness through his scene, the winner never passes out (they were dragged off)', () => {
+    const { m, p, step, arrive } = won(17);
+    const mm = m as unknown as { isDark(x: number, y: number): boolean };
+    mm.isDark = () => true;
+    arrive();
+    step(Math.ceil(stevenConfig().inviteSeconds / 0.05) - 10);
+    expect(m.steven.state).toBe('invite');
+    expect(p.alive).toBe(true);
+    expect(p.grabbed ?? null).toBeNull();
+    // His perched Skarmory is not lulled to sleep either.
+    const sk = m.steven.host!.party.find((x) => x.dex.startsWith('0227'))!;
+    expect(sk.status).not.toBe('sleep');
+  });
+
+  it('he waits until the winner is out of a battle before flying in', () => {
+    const m = new Match({ ground: world.ground(), rng: new Rng(5), sprites: world.sprites }, [], { humans: [{ name: 'P', starters: ['0006'] }], rivals: 1 });
+    m.stevenEnabled = true;
+    const p = m.player;
+    m.giveItem(p, 'ss-ticket', 1);
+    p.duelId = 9999;
+    for (const r of m.trainers.filter((t) => !t.visitor && !t.challenger && !t.isPlayer)) m.eliminate(r);
+    for (let i = 0; i < 10; i++) m.step(0.05);
+    expect(m.steven.state).toBe('none');
+    expect(m.seats[0]!.outcome).toBeFalsy();
+    p.duelId = undefined;
+    m.step(0.05);
+    expect(m.steven.state).toBe('arrive');
+  });
+
+  it('wild Pokémon leave his Pokémon alone outside his battle', () => {
+    const { m, arrive } = won(19);
+    arrive();
+    const sk = m.steven.host!.party.find((x) => x.dex.startsWith('0227'))!;
+    const wild = m.wilds.find((w) => !w.fainted)!;
+    expect(m.battle.isEnemy(wild, sk)).toBe(false);
+    expect(m.battle.isEnemy(sk, wild)).toBe(false);
+  });
+
   it('flying still works on the island with the stadium in the world', () => {
     const m = new Match({ ground: world.ground(), rng: new Rng(4), sprites: world.sprites }, [], { humans: [{ name: 'P', starters: ['0330'] }], rivals: 0 });
     const p = m.player;

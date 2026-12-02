@@ -34,6 +34,9 @@ import { drawInfoBar, Hud, type HudState } from './hud';
 import { extractToPc } from '../pc';
 import { choiceWidth as stevenChoiceWidth, drawChoice as drawStevenChoice, drawDialogue as drawStevenDialogue, drawIntro as drawStevenIntro, drawLetterbox, drawResult as drawStevenResult, drawWash, type Rect as StevenRect } from './stevenHud';
 import { ARRIVE, sceneSeconds, STEVEN_SCENE, stevenConfig } from '../sim/steven';
+
+/** Characters a second as Steven's words are typed out. */
+const TYPE_RATE = 48;
 import type { PixelUi } from './pixelUi';
 import { ItemIcons } from '../sprites/itemIcons';
 import { BALL_LIST, ITEMS, type BallKind } from '../sim/items';
@@ -325,9 +328,11 @@ export class MatchScreen implements Screen {
       this.handleStevenInput(input);
       return;
     }
-    // The rest of his scene (flying in, taking off): nothing to do but watch.
+    // The rest of his scene (flying in, taking off): nothing to do but watch (a press finishes
+    // what he is saying).
     if (this.stevenSceneMine()) {
-      input.takeClicks();
+      const pressed = input.takeClicks().length > 0 || input.pressed('Space') || input.pressed('Enter');
+      if (pressed && this.stevenLine(this.match.steven.state, this.stevenClock.t)) this.stevenSkip = true;
       return;
     }
     // Wiped out and waiting to respawn: nothing to do but wait.
@@ -3318,6 +3323,8 @@ export class MatchScreen implements Screen {
     if (c.state !== st.state) {
       c.state = st.state;
       c.t = st.t;
+      this.stevenSkip = false;
+      this.stevenPick = 0;
     } else {
       c.t += dt;
       if (Math.abs(c.t - st.t) > 0.35) c.t = st.t;
@@ -3336,13 +3343,28 @@ export class MatchScreen implements Screen {
     return null;
   }
 
+  /**
+   * The invitation, as in the games: a first press (Space, Enter, the controller's A, a tap) finishes
+   * his words; then up and down (W/S, the arrows, the D-pad) pick Battle! or Not now and a press
+   * confirms; a tap on either answers. Space is also the dodge key, so a player still mashing it
+   * from the last fight used to accept before reading a word.
+   */
   private handleStevenInput(input: Input): void {
+    const line = this.stevenLine('invite', this.stevenClock.t);
+    const typed = this.stevenSkip || (line ? this.stevenClock.t * TYPE_RATE >= line.text.length : true);
+    const confirm = input.pressed('Space') || input.pressed('Enter');
+    const clicks = input.takeClicks();
+    if (!typed) {
+      if (confirm || clicks.length) this.stevenSkip = true;
+      return;
+    }
+    if (['ArrowUp', 'ArrowDown', 'KeyW', 'KeyS', 'PadDown', 'PadPrev', 'PadNext'].some((k) => input.pressed(k))) this.stevenPick = this.stevenPick === 0 ? 1 : 0;
     let answer: boolean | null = null;
-    if (input.pressed('Space') || input.pressed('Enter')) answer = true;
+    if (confirm) answer = this.stevenPick === 0;
     else if (input.pressed('Escape')) answer = false;
     const b = this.stevenButtons;
     const inside = (r: StevenRect, x: number, y: number) => x >= r.x && y >= r.y && x <= r.x + r.w && y <= r.y + r.h;
-    for (const c of input.takeClicks()) {
+    for (const c of clicks) {
       if (b && inside(b.yes, c.x, c.y)) answer = true;
       else if (b && inside(b.no, c.x, c.y)) answer = false;
     }
@@ -3350,6 +3372,10 @@ export class MatchScreen implements Screen {
     const msg = this.match.stevenAnswer(answer);
     if (msg) this.say(msg, 3);
   }
+
+  /** His words typed out finished early (a press), and which answer is picked (0 Battle!, 1 Not now). */
+  private stevenSkip = false;
+  private stevenPick = 0;
 
   private drawSteven(v: View, dt: number): void {
     const st = this.match.steven;
@@ -3364,8 +3390,9 @@ export class MatchScreen implements Screen {
       const line = this.stevenLine(st.state, t);
       if (line) {
         const choice = this.stevenInviteOpen();
-        const box = drawStevenDialogue(v, line.text, (t - line.from) * 48, this.match.time, choice ? stevenChoiceWidth(v) : 0);
-        if (choice && t - line.from > line.text.length / 48) this.stevenButtons = drawStevenChoice(v, box, st.inviteLeft, this.match.time);
+        const chars = this.stevenSkip ? line.text.length : (t - line.from) * TYPE_RATE;
+        const box = drawStevenDialogue(v, line.text, chars, this.match.time, choice ? stevenChoiceWidth(v) : 0);
+        if (choice && chars >= line.text.length) this.stevenButtons = drawStevenChoice(v, box, st.inviteLeft, this.match.time, this.stevenPick);
       }
       // Taking you away: the screen washes white as he climbs.
       if (st.state === 'depart') drawWash(v, (t - (sc.depart - 0.8)) / 0.7);

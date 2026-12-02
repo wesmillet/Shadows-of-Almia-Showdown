@@ -435,7 +435,7 @@ export class OnlineScreen implements Screen {
           c.fillRect(0, 0, 18, 34);
         }
         c.globalCompositeOperation = 'source-over';
-        h.drawImage(teaseCanvas, Math.round(cx - 9 * ss), Math.round(gy + 4 * s - 33 * ss), 18 * ss, 34 * ss);
+        h.drawImage(teaseCanvas, Math.round(cx - 10.5 * ss), Math.round(gy + 4 * s - 33 * ss), 18 * ss, 34 * ss);
       }
       h.restore();
     }
@@ -507,7 +507,8 @@ export class OnlineScreen implements Screen {
     }
     h.save();
     h.imageSmoothingEnabled = false;
-    h.drawImage(teaseCanvas, Math.round(x - 9 * ss), Math.round(y - 33 * ss), 18 * ss, 34 * ss);
+    // his body is centred 10.5 px into the 18 px frame (columns 3 to 17), not at 9
+    h.drawImage(teaseCanvas, Math.round(x - 10.5 * ss), Math.round(y - 33 * ss), 18 * ss, 34 * ss);
     h.restore();
   }
 

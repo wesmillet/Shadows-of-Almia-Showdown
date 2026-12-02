@@ -88,13 +88,13 @@ export interface StevenConfig {
 }
 
 const AI_DEFAULTS: StevenAi = {
-  dodge: [0.8, 0.88, 0.95],
-  dodgeCd: [0.8, 0.6, 0.45],
-  busy: [[0.3, 0.5], [0.22, 0.4], [0.15, 0.3]],
-  grace: 0.5,
-  lead: 0.6,
-  switchCooldown: 9,
-  fullRestores: 2,
+  dodge: [0.55, 0.65, 0.8],
+  dodgeCd: [1.0, 0.8, 0.6],
+  busy: [[0.45, 0.75], [0.35, 0.65], [0.25, 0.5]],
+  grace: 1.0,
+  lead: 0.35,
+  switchCooldown: 12,
+  fullRestores: 1,
   restoreAt: 0.25,
 };
 

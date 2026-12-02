@@ -309,6 +309,18 @@ export function move(id: string): MoveDef {
   return m;
 }
 
+/**
+ * A move as a hit event names it, Struggle included: the battle makes Struggle on the fly (no
+ * entry in moves.json), so looking it up by id threw in the browser on every Struggle hit online
+ * and dropped the rest of that update.
+ */
+export function eventMove(id: string): MoveDef {
+  const m = MOVES.get(id);
+  if (m) return m;
+  if (id === 'struggle') return { ...move('tackle'), id: 'struggle', name: 'Struggle', type: 'typeless' as MoveDef['type'] };
+  return move(id);
+}
+
 export const CONFIG = configJson;
 export const SPAWNS = spawnsJson;
 export const TYPE_CHART = typesJson as { types: string[]; colors: Record<string, string>; chart: Record<string, Record<string, number>> };

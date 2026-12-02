@@ -213,7 +213,8 @@ const make = (seed: number) => new Match({ ground, rng: new Rng(seed), sprites }
 
 // ---------------------------------------------------------------- shinies
 {
-  check(CONFIG.wild.shinyChance === 0.01 && CONFIG.wild.alphaShinyMultiplier === 4, `base shiny chance ${CONFIG.wild.shinyChance}, Alphas x${CONFIG.wild.alphaShinyMultiplier}`);
+  // The base chance is 1 in 2048 since 3 November (it was 1 in 100); Alphas four times that.
+  check(CONFIG.wild.shinyChance === 1 / 2048 && CONFIG.wild.alphaShinyMultiplier === 4, `base shiny chance ${CONFIG.wild.shinyChance}, Alphas x${CONFIG.wild.alphaShinyMultiplier}`);
   let strong = 0;
   let strongShiny = 0;
   for (let s = 100; s < 400; s++) {

@@ -70,10 +70,12 @@ export interface Peer {
  * is reported to the moderators automatically; lag and quirks can trip the light ones once or twice.
  */
 const FLAG_WEIGHT: Record<string, number> = {
-  'input': 5, 'aim-far': 3, 'aim-claim': 4, 'not-yours': 5, 'throw-range': 3, 'styler-range': 3, 'styler-pace': 1,
+  'input': 5, 'aim-far': 1, 'aim-claim': 4, 'not-yours': 5, 'throw-range': 3, 'styler-range': 3, 'styler-pace': 1,
   'shop-range': 1, 'command-flood': 1, 'bad-args': 4,
 };
 export const FLAG_REPORT = 25;
+/** Tiles from the player past which an aim is flagged (no screen shows that far). */
+export const AIM_FAR = 160;
 
 interface Player {
   peer: Peer | null;
@@ -417,9 +419,11 @@ export class Room implements RoomHandle {
         [seat.moveX, seat.moveY] = unitAxis(msg.mx, msg.my);
       }
       if (typeof msg.ax === 'number' && typeof msg.ay === 'number' && Number.isFinite(msg.ax) && Number.isFinite(msg.ay)) {
-        // Aiming far past the screen: nothing honest points there.
+        // Aiming further than any screen shows: nothing honest points there. (It was 45 tiles, which
+        // a big monitor's edge, or a cursor left at the edge, passes: 436 false reports in a week.
+        // Casts are range-checked on their own, so a far aim gains nothing.)
         const me = p.seat.controlled ?? p.seat.trainer;
-        if (Math.hypot(msg.ax - me.x, msg.ay - me.y) > 45) this.flag(key, 'aim-far', `${Math.hypot(msg.ax - me.x, msg.ay - me.y).toFixed(0)} tiles away`);
+        if (Math.hypot(msg.ax - me.x, msg.ay - me.y) > AIM_FAR) this.flag(key, 'aim-far', `${Math.hypot(msg.ax - me.x, msg.ay - me.y).toFixed(0)} tiles away`);
         p.seat.aim = { x: msg.ax, y: msg.ay };
       }
       return;

@@ -15,7 +15,7 @@
  */
 import type { Input } from '../core/input';
 import { CONFIG, species } from '../sim/data';
-import { move } from '../sim/data';
+import { eventMove } from '../sim/data';
 import type { Mon, Trainer } from '../sim/entities';
 import { Match, type MatchDeps } from '../sim/match';
 import { AnimPlayer } from '../sprites/pokemonSprite';
@@ -283,7 +283,7 @@ export class MirrorMatch {
     if (this.match.player.party.length) this.markReady();
     const decoded: unknown[] = [];
     for (const e of events) {
-      const d = this.dec.decodeEvent(e, (id) => move(id));
+      const d = this.dec.decodeEvent(e, (id) => eventMove(id));
       if (!d) continue;
       decoded.push(d);
       // A knockout: its Faint animation plays out here before it is gone (as offline).

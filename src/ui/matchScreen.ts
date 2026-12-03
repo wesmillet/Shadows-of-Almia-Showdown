@@ -3693,7 +3693,9 @@ export class MatchScreen implements Screen {
         h.fillRect(cx + (i - (n - 1) / 2) * 14 * s - 5 * s, y + 33 * s - 0.5 * s, 10 * s, 1.5 * s);
       }
     };
-    text(v, 'You', x + w * 0.22, y + 19 * s, 14, { align: 'center', color: '#1f5aa0', maxWidth: w * 0.36, shadow: false });
+    // Against Steven the challenger goes by their trainer name, as on his banner.
+    const myName = foe.trainer.champion ? me.trainer.name : 'You';
+    text(v, myName, x + w * 0.22, y + 19 * s, 14, { align: 'center', color: '#1f5aa0', maxWidth: w * 0.36, shadow: false });
     balls(me.trainer, x + w * 0.22);
     text(v, 'VS', v.width / 2, y + 28 * s, 18, { align: 'center', color: '#c2611a', shadow: false });
     text(v, foe.trainer.name, x + w * 0.78, y + 19 * s, 14, { align: 'center', color: '#b0302a', maxWidth: w * 0.36, shadow: false });

@@ -73,6 +73,8 @@ function lineTop(base: string): number {
 
 /** The starter tier a line's first form belongs in. */
 export function tierOf(base: string): string {
+  // Steven's Pokémon (his limited forms, only ever won from him) roll as Mythic.
+  if (SPECIES.get(base)?.exclusive === 'steven' && base.includes('-')) return 'mythic';
   for (const t of STARTER_TIERS) if (t.dex.includes(base)) return t.id;
   const b = bst(SPECIES.get(base));
   const top = lineTop(base);

@@ -4607,6 +4607,9 @@ export class Match {
     this.battle.cureStatus(m);
     m.stages = { atk: 0, def: 0, spe: 0 };
     m.legendPhase = 0;
+    // The form's own moves, its signature move first (data/species.json: its learnset opens with it).
+    const sp = SPECIES.get(m.dex);
+    if (sp) m.moves = movesAt(sp, m.level);
     m.cooldowns = m.moves.map(() => 0);
   }
 

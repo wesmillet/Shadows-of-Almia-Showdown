@@ -7,6 +7,11 @@ import { Rng } from '../src/core/rng';
 import { LIMITED_FORM, STEVEN_TEAM, sceneSeconds, stevenConfig } from '../src/sim/steven';
 import type { Mon } from '../src/sim/entities';
 import type { BattleEvent } from '../src/sim/battle';
+import { SPECIES } from '../src/sim/data';
+import { lineBase, tierOf } from '../src/sim/starters';
+
+/** Each limited form's own move. */
+const SIGNATURE: Record<string, string> = { '0227-glacier': 'frostquill-volley', '0344-moon': 'eclipse-gyre', '0306-moss': 'bramble-rampart', '0346-abyss': 'undertow-snare', '0348-amber': 'faultline-rend', '0376-molten': 'meteor-forge' };
 
 describe('Steven', async () => {
   const world = await loadWorld(join(import.meta.dirname, '..', 'assets'));
@@ -127,6 +132,13 @@ describe('Steven', async () => {
     expect(d.bounds).toEqual(st.field);
   });
 
+  it("his forms are called Steven's Pokémon and roll as Mythic", () => {
+    for (const form of Object.values(LIMITED_FORM)) {
+      expect(SPECIES.get(form)?.name.startsWith("Steven's ")).toBe(true);
+      expect(tierOf(lineBase(form) as string)).toBe('mythic');
+    }
+  });
+
   it('the stadium: walkable floor, walls, never reachable on foot from the island', () => {
     const { m } = won();
     const st = m.stadium!;
@@ -155,6 +167,8 @@ describe('Steven', async () => {
     expect(ace.grown).toBeCloseTo(stevenConfig().transformScale, 1);
     expect(ace.stats.atk).toBeGreaterThan(before.atk);
     expect(ace.aceForm!.done).toBe(true);
+    // in its form it knows its signature move
+    expect(ace.moves[0]).toBe(SIGNATURE[form]);
   });
 
   it('beating him sends the ace form home and then the match ends with the win', () => {
@@ -168,6 +182,8 @@ describe('Steven', async () => {
     expect(m.steven.result).toBe('won');
     const home = events.find((e) => e.type === 'extracted' && e.via === 'steven');
     expect(home && home.type === 'extracted' ? home.mon.dex : '').toBe(LIMITED_FORM[m.steven.aceBase]);
+    // the prize knows its signature move too
+    expect(home && home.type === 'extracted' ? home.mon.moves : []).toContain(SIGNATURE[LIMITED_FORM[m.steven.aceBase] as string]);
     step(Math.ceil(stevenConfig().outroSeconds / 0.05) + 4);
     expect(m.seats[0]!.outcome).toBe('win');
     expect(m.over).toBe(true);

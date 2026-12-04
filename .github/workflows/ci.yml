@@ -33,7 +33,7 @@ jobs:
       - name: Start a test server (the built one)
         run: |
           mkdir -p "$DATA_DIR"
-          PORT=8787 SERVER_KIND=dev LOBBY_WAIT=4 MATCH_SIZE=4 MIN_PLAYERS=1 DIST_DIR=dist \
+          PORT=8787 SERVER_KIND=dev LOBBY_WAIT=4 MATCH_SIZE=4 MIN_PLAYERS=1 RECORD_REPLAYS=1 DIST_DIR=dist \
             node --disable-warning=ExperimentalWarning dist-server/main.js > "$DATA_DIR/server.log" 2>&1 &
           for i in $(seq 1 90); do curl -sf localhost:8787/health && exit 0; sleep 1; done
           cat "$DATA_DIR/server.log"; exit 1

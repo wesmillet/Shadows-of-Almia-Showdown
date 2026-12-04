@@ -11,8 +11,9 @@ stadium challenge), and the minor starts again at 0 (2.0). A section being writt
 
 ## Update 2.0 (not live yet)
 
-- Win a match and a powerful trainer from Hoenn challenges you to a battle in his stadium.
+- Steven Stone has arrived! Find an S.S. Anne Ticket to challenge him.
 - Fixed trainer battles that could stall when a Pokémon couldn't be sent out.
+- Fixed a few rare errors in battle.
 
 ## Update 1.7: November 20
 

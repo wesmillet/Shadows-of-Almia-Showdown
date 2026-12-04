@@ -57,6 +57,8 @@ export interface FxAnimOptions {
   /** Start past the sheet's lead-in (its first nearly empty frames): an impact on a Pokémon hit,
    * full size in the frame the damage lands. */
   skipLeadIn?: boolean;
+  /** See-through, 0..1. */
+  alpha?: number;
 }
 
 /** A frame animation at a world point. */
@@ -72,9 +74,11 @@ export class FxAnim implements MoveVisual {
   private readonly source: CanvasImageSource;
   private readonly rotation: number;
   private readonly light: number;
+  private readonly opacity: number;
   y: number;
 
   constructor(private readonly sheet: FxSheet, o: FxAnimOptions) {
+    this.opacity = o.alpha ?? 1;
     this.x = o.x;
     this.wy = o.y;
     this.lift = o.lift ?? 0.45;
@@ -124,7 +128,7 @@ export class FxAnim implements MoveVisual {
     const sy = Math.round(view.toScreenY(this.wy) - this.lift * view.pxPerTile);
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.globalAlpha = this.alpha();
+    ctx.globalAlpha = this.alpha() * this.opacity;
     ctx.translate(sx, sy);
     if (this.rotation) ctx.rotate(this.rotation);
     ctx.drawImage(this.source, f * this.sheet.fw, 0, this.sheet.fw, this.sheet.fh, -Math.floor(w / 2), -Math.floor(h / 2), w, h);

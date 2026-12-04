@@ -325,3 +325,63 @@ describe('draining moves (Absorb, Mega Drain, Giga Drain, Draining Kiss)', () =>
     expect(a.hp).toBe(0);
   });
 });
+
+describe("second strikes and flinching (Steven's signature moves)", () => {
+  const anim = { play() {}, sprites: { def: () => undefined }, action: 'Shoot', dir: 0, done: false } as unknown as Mon['anim'];
+  const pair = (id: string) => {
+    const a = mon('0387', 0, 0);
+    a.moves = [id];
+    a.anim = anim;
+    const t = mon('0129', 2.5, 0);
+    t.id = 2;
+    t.anim = anim;
+    t.hp = t.maxHp = 9999;
+    t.owner = { isPlayer: false } as unknown as Mon['owner'];
+    return { a, t };
+  };
+  const land = (b: BattleSystem, a: Mon, t: Mon) => (b as unknown as { landHit(a: Mon, t: Mon, m: ReturnType<typeof move>): void }).landHit(a, t, move(a.moves[0] as string));
+  const step = (b: BattleSystem, s: number) => { for (let i = 0; i < Math.round(s * 60); i++) b.stepFlights(1 / 60); };
+
+  it('a follow-up strikes again on the spot after its delay, once, and not if the foe got clear', () => {
+    const b = new BattleSystem(new Rng(3));
+    const { a, t } = pair('frostquill-volley');
+    land(b, a, t);
+    const after1 = t.hp;
+    step(b, 0.7);
+    expect(t.hp).toBe(after1);
+    step(b, 0.1);
+    expect(t.hp).toBeLessThan(after1);
+    expect(b.events.filter((e) => e.type === 'follow-up')).toHaveLength(1);
+    const after2 = t.hp;
+    step(b, 2);
+    expect(t.hp).toBe(after2);
+    // stepped well clear: the spire shatters on nothing
+    const b2 = new BattleSystem(new Rng(3));
+    const p = pair('frostquill-volley');
+    land(b2, p.a, p.t);
+    const hp = p.t.hp;
+    p.t.x += 3;
+    step(b2, 1);
+    expect(p.t.hp).toBe(hp);
+    expect(b2.events.some((e) => e.type === 'follow-up')).toBe(true);
+  });
+
+  it('Eclipse Gyre strikes three times; a flinch cuts the foe\'s cast and keeps it from casting for a moment', () => {
+    const b = new BattleSystem(new Rng(5));
+    const { a, t } = pair('eclipse-gyre');
+    land(b, a, t);
+    step(b, 0.5);
+    expect(b.events.filter((e) => e.type === 'hit')).toHaveLength(3);
+    const b2 = new BattleSystem(new Rng(1));
+    const p = pair('eclipse-gyre');
+    p.t.moves = ['tackle'];
+    p.t.casting = { moveId: 'tackle', t: 0.3, targetX: 0, targetY: 0, targetId: null };
+    (b2 as unknown as { makeFlinch(m: Mon): void }).makeFlinch(p.t);
+    expect(p.t.casting).toBe(null);
+    expect(p.t.flinch).toBeGreaterThan(0);
+    expect(b2.tryCast(p.t, 0, 0, 0, null)).toBe(false);
+    for (let i = 0; i < 60; i++) b2.stepMon(p.t, 1 / 60, () => [p.t]);
+    expect(p.t.flinch).toBeUndefined();
+    expect(b2.tryCast(p.t, 0, 0, 0, null)).toBe(true);
+  });
+});

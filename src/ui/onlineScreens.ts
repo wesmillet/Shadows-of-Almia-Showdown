@@ -410,25 +410,20 @@ export class OnlineScreen implements Screen {
       h.beginPath();
       h.ellipse(cx, gy + 4 * s, 10 * s, 3 * s, 0, 0, Math.PI * 2);
       h.fill();
-      // Coming soon: blacked out, who it is stays a secret. Live: Steven himself, with the same shine.
+      // Steven himself, shown in full (his team stays veiled), with a shine.
       if (teaseCanvas) {
         teaseCanvas.width = 18;
         teaseCanvas.height = 34;
         const c = teaseCanvas.getContext('2d') as CanvasRenderingContext2D;
         c.clearRect(0, 0, 18, 34);
         c.drawImage(teaser.steven, fr * 18, 0, 18, 34, 0, 0, 18, 34);
-        if (!live) {
-          c.globalCompositeOperation = 'source-in';
-          c.fillStyle = '#05060c';
-          c.fillRect(0, 0, 18, 34);
-        }
         // a white shine sweeping across him every few seconds
         const sweep = (this.t % 3.2) / 0.8;
         if (sweep < 1) {
           const band = -14 + sweep * 46;
           const lg = c.createLinearGradient(band - 3, band - 6, band + 3, band + 6);
           lg.addColorStop(0, 'rgba(255,255,255,0)');
-          lg.addColorStop(0.5, live ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.9)');
+          lg.addColorStop(0.5, 'rgba(255,255,255,0.55)');
           lg.addColorStop(1, 'rgba(255,255,255,0)');
           c.globalCompositeOperation = 'source-atop';
           c.fillStyle = lg;
@@ -440,9 +435,8 @@ export class OnlineScreen implements Screen {
       h.restore();
     }
     h.restore();
-    // Once he is live on this server (the server's hello says so): how to meet him, not "coming soon".
+    // Once he is live on this server (the server's hello says so): how to meet him.
     if (live) this.ticketFooter(cx, py + ph - 14 * s, pw - 20 * s);
-    else text(v, 'COMING SOON', cx, py + ph - 14 * s, 11, { align: 'center', color: '#8fd0ff', shadow: false });
   }
 
   /** The panel's frame (the live-event style), shared by the live looks. */
@@ -868,7 +862,7 @@ export class OnlineScreen implements Screen {
         if (STEVEN_TEASER && style === 'spot') this.drawTeaser(px, Math.max(py, L.cardY + L.cardH + 10 * s), pw, 204 * s);
       } else {
         const bits = ev.map((e) => `${e.name} · ${left(e.endsAt)}`);
-        if (STEVEN_TEASER) bits.push(this.net.hello?.steven ? 'A new challenge · win a match to face him' : 'A new challenge · coming soon');
+        if (STEVEN_TEASER) bits.push(this.net.hello?.steven ? 'A new challenge · win a match to face him' : 'A new challenge');
         text(v, `★ ${bits.join('   ★ ')}`, L.cx, L.cardY - 6 * s, 14, { align: 'center', color: '#f2c24a', maxWidth: v.width - 80 * s });
       }
     }

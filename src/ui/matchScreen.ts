@@ -43,7 +43,7 @@ import { BALL_LIST, ITEMS, type BallKind } from '../sim/items';
 import { bestRod, canFish, FISHING, hookOrReel, startFishing } from '../sim/fishing';
 import { FxLibrary } from '../vfx/fxLibrary';
 import { Delayed, FxAnim, FxBeam, FxProjectile, type FxAnimOptions } from '../vfx/fxVisuals';
-import { drawSoftShadow, flashCanvas, tint, trainerPos } from '../render/world';
+import { drawSoftShadow, flashCanvas, hideMon, throwOrbit, tint, trainerPos } from '../render/world';
 import { INK, panel, rgba, text, touchWording, uiFont, wrapText, type GameContext, type Screen } from './screens';
 
 /** Effects that sim events ask for by id (scene-fx), loaded with the rest. */
@@ -1993,7 +1993,41 @@ export class MatchScreen implements Screen {
         // A drain lands: the HP it took flows back into its user (sparkles round it, a green number).
         this.floaters.add(ev.mon.x, ev.mon.y - 0.1, `+${ev.amount}`, '#8dff9a', 16);
         this.playFx(EXTRA_FX.drain, { x: ev.mon.x, y: ev.mon.y, lift: 0.45, scale: 1.4, fps: 18, tint: ev.move.type === 'fairy' ? '#ffb3e6' : '#b6ff8a' });
+        // A move with its own drain effect (Steven's Aggron's leaves, Cradily's water) shows it flowing back.
+        if (ev.move.drainFx && ev.from) {
+          const sh = this.fx.sheet(ev.move.drainFx);
+          if (sh) for (let k = 0; k < 3; k++) {
+            this.addVfx(new FxProjectile(sh, {
+              from: { x: ev.from.x, y: ev.from.y }, to: { x: ev.mon.x, y: ev.mon.y }, lift: this.bodyLift(ev.mon), fromLift: this.bodyLift(ev.from),
+              arc: 0.9 + k * 0.35, speed: 6, scale: 1.8, fps: 12, facing: 'none',
+            }), { id: ev.move.drainFx, anchor: 'projectile', delay: k * 0.1 });
+          }
+        }
         break;
+      case 'follow-up': {
+        // A move's second strike goes off where its first landed (MoveDef.followUps).
+        const f = ev.move.followUps?.[ev.index];
+        for (const part of f?.fx ?? []) {
+          const sh = this.fx.sheet(part.id);
+          if (!sh) continue;
+          if (part.spray) {
+            // Thrown out in pieces (a spire shattering), falling as they fly.
+            for (let k = 0; k < part.spray; k++) {
+              const a = -Math.PI / 2 + (k - (part.spray - 1) / 2) * (Math.PI / Math.max(1, part.spray - 1)) * 0.9;
+              const d = 1.1 + 0.3 * ((k * 7) % 3) / 2;
+              this.addVfx(new FxProjectile(sh, {
+                from: { x: ev.x, y: ev.y }, to: { x: ev.x + Math.cos(a) * d, y: ev.y + 0.15 },
+                fromLift: part.lift ?? 1, lift: Math.max(0.1, (part.lift ?? 1) - 0.6 - Math.sin(a) * 0.7), speed: 4.5,
+                scale: part.scale ?? 1.2, fps: part.fps ?? 15, tint: part.tint, facing: 'up', fadeOut: 0.12,
+              }), { id: part.id, anchor: 'projectile' });
+            }
+          } else {
+            // (full size the frame the damage lands: past the sheet's lead-in)
+            this.addVfx(new FxAnim(sh, { x: ev.x, y: ev.y, lift: part.lift ?? (part.ground ? 0 : 0.6), scale: part.scale ?? 2, fps: part.fps ?? 15, tint: part.tint, skipLeadIn: true }), { id: part.id, anchor: 'target', ground: part.ground });
+          }
+        }
+        break;
+      }
       case 'faint':
         this.floaters.add(ev.mon.x, ev.mon.y - 0.2, `${ev.mon.name} fainted`, '#ffffff', 15);
         break;
@@ -2352,9 +2386,10 @@ export class MatchScreen implements Screen {
       // Impacts stay about the size of the body they land on: never more than ~1.9 tiles across for a
       // trainer-sized body (2.8 on the ground), so a hit reads without swallowing the Pokémon that made it.
       let scale = (part.scale ?? 2) * k;
-      if (onBody) scale = Math.min(scale, ((part.ground ? 2.8 : 1.9) * k * 48) / Math.max(sheet.fw, sheet.fh));
+      // (A see-through part, an ice spire the foe shows through, is meant to be bigger than the body.)
+      if (onBody && part.alpha === undefined) scale = Math.min(scale, ((part.ground ? 2.8 : 1.9) * k * 48) / Math.max(sheet.fw, sheet.fh));
       // An impact on a Pokémon hit skips its sheet's lead-in, so it is full size the frame the HP drops.
-      this.addVfx(new FxAnim(sheet, { x: t.x, y: t.y, lift, scale, fps: part.fps ?? 15, tint: part.tint, skipLeadIn: onBody && !!t.mon }), part);
+      this.addVfx(new FxAnim(sheet, { x: t.x, y: t.y, lift: part.alpha !== undefined && part.lift !== undefined ? part.lift * k : lift, scale, fps: part.fps ?? 15, tint: part.tint, skipLeadIn: onBody && !!t.mon, alpha: part.alpha }), part);
     };
     // A channelled beam pulses every quarter second: its impacts play on every other pulse, so their
     // flashes and lights don't pile up into a white-out while the beam keeps pouring.
@@ -2402,6 +2437,16 @@ export class MatchScreen implements Screen {
         } else playAt(part, { x: attacker.x, y: attacker.y, mon: attacker }, false);
         continue;
       }
+      if (part.along) {
+        // Played once at points along the line, one after another, out to the far end (vine pillars).
+        if (pulse) continue;
+        const far = hits.length ? hits.reduce((a, h) => (Math.hypot(h.x - from.x, h.y - from.y) > Math.hypot(a.x - from.x, a.y - from.y) ? h : a)) : focus;
+        for (let i = 0; i < part.along; i++) {
+          const u = (i + 1) / part.along;
+          playAt({ ...part, delay: (part.delay ?? 0) + i * (part.stagger ?? 0.1) }, { x: from.x + (far.x - from.x) * u, y: from.y + (far.y - from.y) * u, mon: null }, false);
+        }
+        continue;
+      }
       if (carrier) impacts.push(part);
       // A beam's pulse lands the moment it pulses (battle.ts stepChannel), so its impact shows now
       // (parts that follow the first keep their offsets). A one-off beam's impacts wait for it to
@@ -2435,8 +2480,13 @@ export class MatchScreen implements Screen {
       }
       const sky = c.anchor === 'sky';
       const out = this.launch(attacker, c.origin);
+      if (sky && c.fromUser) {
+        // The user is the meteor: hidden while it falls from above itself onto the target.
+        const fall = Math.max(Math.hypot(t.x - attacker.x, t.y - attacker.y), Math.abs((c.height ?? 6) - this.bodyLift(t.mon)));
+        hideMon(attacker.id, (c.delay ?? 0) + (t.mon && m ? (flight(t.mon) ?? 0) - (c.delay ?? 0) : fall / (c.speed ?? 14)));
+      }
       this.addVfx(new FxProjectile(sheet, {
-        from: sky ? { x: t.x, y: t.y } : out.from,
+        from: sky ? (c.fromUser ? { x: attacker.x, y: attacker.y } : { x: t.x, y: t.y }) : out.from,
         to: { x: t.x, y: t.y },
         lift: c.lift ?? this.bodyLift(t.mon),
         fromLift: sky ? (c.height ?? 6) : out.lift,
@@ -2468,6 +2518,12 @@ export class MatchScreen implements Screen {
       const ux = d > 1e-3 ? dx / d : area.fx;
       const uy = d > 1e-3 ? dy / d : area.fy;
       area = { ...area, tx: attacker.x + ux * front, ty: attacker.y + uy * front };
+    }
+    if (m.orbitThrow && !pulse) {
+      // Its circling stones fly at what it hit (or out round it, hitting nothing).
+      const pts = hits.length ? hits.map((h) => ({ x: h.x, y: h.y })) : [0, 1, 2].map((k) => ({ x: attacker.x + Math.cos(k * 2.1 + 0.4) * 2, y: attacker.y + Math.sin(k * 2.1 + 0.4) * 2 }));
+      throwOrbit(attacker, pts);
+      if (!m.fx?.length) return;
     }
     if (m.fx?.length && this.fx.ready(m.fx.map((p) => p.id))) {
       this.spawnFx(attacker, m.fx, area, hits, m, pulse);

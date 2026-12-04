@@ -4,7 +4,8 @@
  */
 import { DIR_VECTORS, lerp, dir8To4 } from '../core/math';
 import type { Match } from '../sim/match';
-import { CONFIG, SPECIES, bodyRadius, drawScale, monScale, typeColor } from '../sim/data';
+import { CONFIG, MOVES, SPECIES, bodyRadius, drawScale, monScale, typeColor } from '../sim/data';
+import { ORBIT_THROW_SECONDS } from '../sim/battle';
 import { EVOLVE_SECONDS, EVOLVE_SWAP, FORM_SECONDS, FORM_SWAP } from '../sim/evolution';
 import type { Mon, Trainer } from '../sim/entities';
 import type { RangerSprites } from '../sprites/rangerSprite';
@@ -67,6 +68,8 @@ export function drawMon(view: View, m: Mon, alpha: number, lift = 0, scaleMul = 
   const sy = at ? Math.round(at.y) : Math.round(view.toScreenY((p as { y: number }).y));
   const vis = m.visual;
   if (vis.alpha <= 0.01 || vis.scale <= 0.01) return;
+  // It is the meteor for now (a move's fromUser sky drop): the fireball is drawn in its place.
+  if ((hiddenUntil.get(m.id) ?? 0) > worldTime) return;
   // Drawn at canonical size against the trainers (see drawScale): screen pixels per sprite pixel.
   const s = view.spriteScale * vis.scale * monScale(m) * scaleMul;
   // Alphas shed red embers: half rise behind the body, half in front (drawn after the sprite).
@@ -88,8 +91,10 @@ export function drawMon(view: View, m: Mon, alpha: number, lift = 0, scaleMul = 
   const leapLift = m.leap ? m.leap.h * Math.sin(Math.PI * Math.min(1, m.leap.t / m.leap.dur)) * view.pxPerTile : 0;
   const dy = sy - (f.h * s) / 2 - (1 - vis.scale) * f.h * view.spriteScale * monScale(m) * scaleMul * 0.15 - leapLift - lift * view.pxPerTile;
   const orbit = !!m.species.orbit && !m.fainted;
-  if (orbit) drawOrbit(ctx, m, sx, sy, s, 0);
-  if (m.species.phantom && !at && !m.fainted) drawPhantom(view, m, p as { x: number; y: number }, f, s, sy - dy);
+  if (orbit) drawOrbit(view, m, sx, sy, s, 0);
+  // Afterimages: a phantom's always, and a dashing move's (MoveDef.afterimage) while it dashes.
+  const dashing = !!m.lunge && !!m.casting && !!MOVES.get(m.casting.moveId)?.afterimage;
+  if ((m.species.phantom || dashing) && !at && !m.fainted) drawPhantom(view, m, p as { x: number; y: number }, f, s, sy - dy);
   if (m.shadow) {
     // Shadow Lugia (its own Shadow sprites): a pulsing black aura with a violet rim.
     const pulse = 0.75 + 0.25 * Math.sin(m.anim.time * 3 + m.id);
@@ -114,7 +119,7 @@ export function drawMon(view: View, m: Mon, alpha: number, lift = 0, scaleMul = 
     ctx.drawImage(f.image, f.sx, f.sy, f.w, f.h, dx, dy, f.w * s, f.h * s);
   }
   if (embers) drawEmbers(ctx, m, sx, sy, s, 1);
-  if (orbit) drawOrbit(ctx, m, sx, sy, s, 1);
+  if (orbit) drawOrbit(view, m, sx, sy, s, 1);
   if (m.shiny && !m.fainted) drawSparkle(ctx, m.id, dx, dy, f.w * s, f.h * s, view.baseScale);
   if (m.flash > 0 && !m.fainted) {
     // Two-frame white flash: draw the frame again through a white tint.
@@ -559,30 +564,98 @@ function moonSprite(r: number): HTMLCanvasElement {
 /** One trip round, seconds. */
 const ORBIT_SECONDS = 1.8;
 
+/** Pokémon hidden until a time (the match's clock): one that has become its own move. */
+const hiddenUntil = new Map<number, number>();
+export function hideMon(id: number, seconds: number): void {
+  hiddenUntil.set(id, worldTime + seconds);
+  if (hiddenUntil.size > 64) for (const [k, t] of hiddenUntil) if (t < worldTime) hiddenUntil.delete(k);
+}
+
+/** Each orbit's turn so far (it spins faster while its owner winds up a throw), and how far it has widened. */
+const orbitTurn = new Map<number, { phase: number; last: number; widen: number }>();
+/** Stones thrown from an orbit (MoveDef.orbitThrow): when each leaves and where it flies (world points). */
+const orbitThrows = new Map<number, { t0: number; targets: Array<{ x: number; y: number }> }>();
+/** Stone k leaves this long after the throw starts; each lands ORBIT_THROW_SECONDS after it leaves. */
+const THROW_GAP = 0.12;
+/** Seconds a stone takes to fly back to its place in the orbit, after a moment out of sight at the target. */
+const THROW_BACK = 0.7;
+
+/** Its circling stones fly at these points, one after another, and come back (Steven's Claydol's Eclipse Gyre). */
+export function throwOrbit(m: Mon, targets: Array<{ x: number; y: number }>): void {
+  if (!targets.length) return;
+  orbitThrows.set(m.id, { t0: worldTime, targets });
+}
+
 /**
  * Stones circling a Pokémon (its species' `orbit`): on the game's clock rather than the sprite's,
  * so the orbit never restarts when it turns, stops, starts or attacks, and is the same size facing
  * any way. Layer 0 is the far side (drawn before the sprite, so the body hides it), layer 1 the near.
  */
-function drawOrbit(ctx: CanvasRenderingContext2D, m: Mon, sx: number, sy: number, s: number, layer: 0 | 1): void {
+function drawOrbit(view: View, m: Mon, sx: number, sy: number, s: number, layer: 0 | 1): void {
   const n = m.species.orbit?.count ?? 0;
   if (n <= 0) return;
-  const now = performance.now() / 1000;
+  const ctx = view.ctx;
+  const now = worldTime;
+  // The orbit's own turn, kept per Pokémon so a spin-up never makes the stones jump.
+  let st = orbitTurn.get(m.id);
+  if (!st) {
+    st = { phase: (2 * Math.PI * now) / ORBIT_SECONDS, last: now, widen: 0 };
+    orbitTurn.set(m.id, st);
+    if (orbitTurn.size > 128) for (const [k, v] of orbitTurn) if (now - v.last > 5) orbitTurn.delete(k);
+  }
+  if (layer === 0) {
+    const dt = Math.min(0.1, Math.max(0, now - st.last));
+    // Winding up a throw: the stones speed up and swing wider.
+    const winding = !!m.casting && !!MOVES.get(m.casting.moveId)?.orbitThrow;
+    st.widen += ((winding ? 1 : 0) - st.widen) * Math.min(1, dt * 4);
+    st.phase += ((2 * Math.PI) / ORBIT_SECONDS) * (1 + 2.2 * st.widen) * dt;
+    st.last = now;
+  }
   const [bw, bh] = m.species.body;
-  const rx = bw / 2 + 6;
+  const rx = bw / 2 + 6 + 8 * st.widen;
   const cy = sy - (bh / 2 + 2) * s;
   const px = Math.max(1, s);
+  const thr = orbitThrows.get(m.id);
+  if (thr && now - thr.t0 > (n - 1) * THROW_GAP + ORBIT_THROW_SECONDS + 0.08 + THROW_BACK) orbitThrows.delete(m.id);
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   for (let i = 0; i < n; i++) {
-    const a = (2 * Math.PI * now) / ORBIT_SECONDS + (i * 2 * Math.PI) / n + m.id;
-    if ((Math.sin(a) < 0) !== (layer === 0)) continue;
+    const a = st.phase + (i * 2 * Math.PI) / n + m.id;
     const r = n > 1 && i >= 2 ? 2 : n > 1 ? 3 : 2;
     const art = MOON_ART[r] as { cx: number; cy: number };
     const img = moonSprite(r);
-    const x = sx + rx * Math.cos(a) * s;
-    const y = cy + (5 * Math.sin(a) + 2 * Math.sin(a * 2 + i)) * s;
-    ctx.drawImage(img, Math.round((x - art.cx * s) / px) * px, Math.round((y - art.cy * s) / px) * px, img.width * s, img.height * s);
+    const ox = sx + rx * Math.cos(a) * s;
+    const oy = cy + (5 * Math.sin(a) + 2 * Math.sin(a * 2 + i)) * s;
+    let x = ox;
+    let y = oy;
+    let big = 1 + st.widen;
+    const live = thr ? orbitThrows.get(m.id) : undefined;
+    if (live) {
+      // Thrown: out to its target, a moment out of sight there (the hit), then back in an arc.
+      const tgt = live.targets[i % live.targets.length] as { x: number; y: number };
+      const tx = view.toScreenX(tgt.x);
+      const ty = view.toScreenY(tgt.y) - 0.6 * view.pxPerTile;
+      const k = now - live.t0 - i * THROW_GAP;
+      if (k >= 0 && k < ORBIT_THROW_SECONDS) {
+        const u = k / ORBIT_THROW_SECONDS;
+        x = ox + (tx - ox) * u * u;
+        y = oy + (ty - oy) * u * u;
+        big = 2;
+      } else if (k >= ORBIT_THROW_SECONDS && k < ORBIT_THROW_SECONDS + 0.08) continue;
+      else if (k >= ORBIT_THROW_SECONDS + 0.08 && k < ORBIT_THROW_SECONDS + 0.08 + THROW_BACK) {
+        const u = (k - ORBIT_THROW_SECONDS - 0.08) / THROW_BACK;
+        const e = 1 - (1 - u) ** 3;
+        x = tx + (ox - tx) * e;
+        y = ty + (oy - ty) * e - Math.sin(u * Math.PI) * 26 * s;
+        big = u < 0.6 ? 2 : 1 + st.widen;
+      }
+      // In flight it is in front of everything; in the orbit, the far side goes behind the body.
+      if (k >= 0 && k < ORBIT_THROW_SECONDS + 0.08 + THROW_BACK) {
+        if (layer === 0) continue;
+      } else if ((Math.sin(a) < 0) !== (layer === 0)) continue;
+    } else if ((Math.sin(a) < 0) !== (layer === 0)) continue;
+    const sz = s * Math.round(big * 2) / 2;
+    ctx.drawImage(img, Math.round((x - art.cx * sz) / px) * px, Math.round((y - art.cy * sz) / px) * px, img.width * sz, img.height * sz);
   }
   ctx.restore();
 }

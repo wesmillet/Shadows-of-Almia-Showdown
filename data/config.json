@@ -135,6 +135,7 @@
     "shotDodgeTiles": 1.3,
     "_telegraphComment": "Instant moves (single target, no projectile, nothing from the sky, no beam) show a ring of radius tiles for seconds before they burst; a target out of the ring then is missed. contactPower: contact moves' damage multiplier. skyReach: how far a move called down from the sky reaches (shots reach 5).",
     "telegraph": { "seconds": 0.35, "radius": 0.75 },
+    "flinchSeconds": 0.8,
     "contactPower": 1.1,
     "_darkraiBlinkComment": "Darkrai (its base form) moves by blinking: every every[0]-every[1] seconds while closing on its target it vanishes and reappears up to tiles closer (a little to one side), leaving two afterimages; between blinks it drifts at drift x its old pace.",
     "darkraiBlink": { "every": [1.6, 2.6], "tiles": 2.6, "side": 0.9, "drift": 0.45 },

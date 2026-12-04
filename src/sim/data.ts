@@ -237,6 +237,23 @@ export interface FxPart {
   sway?: number;
   /** Projectiles: seconds it lingers and fades at the end of its path. */
   fadeOut?: number;
+  /** See-through, 0..1 (an ice spire the foe shows through). */
+  alpha?: number;
+  /** Target parts: played once at this many points along the line from the user to the far end, one after another (vine pillars). */
+  along?: number;
+  /** With `along`: seconds between one point and the next. */
+  stagger?: number;
+  /** Sky drops: the fall starts above the user, not the target, and the user is hidden while it flies (it is the meteor). */
+  fromUser?: boolean;
+}
+
+/** A second strike that comes after a move lands (an ice spire shattering, a fault erupting). */
+export interface FollowUp {
+  /** Seconds after the move's own hit lands. */
+  delay: number;
+  power: number;
+  /** Effects at the spot (played whether or not the foe is still on it). */
+  fx?: Array<{ id: string; scale?: number; fps?: number; lift?: number; ground?: boolean; tint?: string; /** Thrown out as this many pieces (a shattering). */ spray?: number }>;
 }
 
 export interface MoveDef {
@@ -250,7 +267,7 @@ export interface MoveDef {
   cast?: number;
   vfx: VfxFamily;
   /** The body animation: SpriteCollab action names (Strike, Swing... fall back to Attack where a sprite lacks them). */
-  anim: 'Attack' | 'Shoot' | 'Charge' | 'Strike' | 'Swing' | 'Double' | 'Rotate' | 'Hop';
+  anim: 'Attack' | 'Shoot' | 'Charge' | 'Strike' | 'Swing' | 'Double' | 'Rotate' | 'Hop' | 'Scratch';
   size?: number;
   status?: { kind: StatusKind; chance: number };
   stages?: { self?: { atk?: number; def?: number; spe?: number }; target?: { atk?: number; def?: number; spe?: number }; chance: number };
@@ -277,6 +294,18 @@ export interface MoveDef {
   knock?: number;
   /** The user takes this share of the damage it dealt (Double-Edge, Flare Blitz), once per use. */
   recoil?: number;
+  /** A body animation played first, before `anim` takes over for the strike (a wind-up). */
+  windup?: string;
+  /** Further strikes on each Pokémon hit, after the first. */
+  followUps?: FollowUp[];
+  /** Chance each hit makes its target flinch: it is knocked out of what it was doing and can not attack for a moment. */
+  flinch?: number;
+  /** The user throws the stones circling it at what it hits (Steven's Claydol). */
+  orbitThrow?: boolean;
+  /** Afterimages trail the user while it dashes. */
+  afterimage?: boolean;
+  /** A drain shows the HP flowing back from the target as this effect (leaves, bubbles). */
+  drainFx?: string;
 }
 
 /**

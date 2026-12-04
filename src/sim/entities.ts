@@ -61,7 +61,9 @@ export interface Mon {
   /** Seconds since this mon last moved (wilds idle in place). */
   busy: number;
   /** Fired when an attack animation should resolve (set by the battle system). */
-  casting: null | { moveId: string; t: number; targetX: number; targetY: number; targetId: number | null };
+  casting: null | { moveId: string; t: number; targetX: number; targetY: number; targetId: number | null; /** A wind-up animation is showing; the move's own takes over when `t` falls to this. */ windup?: number };
+  /** Flinched: can not attack for this many more seconds. */
+  flinch?: number;
   /**
    * A channelled beam in progress (config battle.channel): seconds left, time to the next pulse,
    * how many pulses it has and has fired, the beam's current direction, and where its user wants

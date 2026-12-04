@@ -72,7 +72,10 @@ describe('species data', () => {
 
   it('every move lists Guardian Signs effects that exist, with valid anchors and modes', () => {
     for (const m of MOVES.values()) {
-      expect(m.fx?.length, m.id).toBeGreaterThan(0);
+      // (A move thrown from its user's orbiting stones is drawn by the orbit itself: world.ts throwOrbit.)
+      if (!m.orbitThrow) expect(m.fx?.length, m.id).toBeGreaterThan(0);
+      for (const f of m.followUps ?? []) for (const part of f.fx ?? []) expect(FX_MANIFEST[part.id], `${m.id}: follow-up ${part.id}`).toBeDefined();
+      if (m.drainFx) expect(FX_MANIFEST[m.drainFx], `${m.id}: drain ${m.drainFx}`).toBeDefined();
       for (const part of m.fx ?? []) {
         expect(FX_MANIFEST[part.id], `${m.id}: ${part.id}`).toBeDefined();
         expect(['target', 'attacker', 'projectile', 'sky']).toContain(part.anchor);

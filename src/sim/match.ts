@@ -2662,7 +2662,7 @@ export class Match {
     const m = this.actingMon;
     if (!m) return 'no-lead';
     if (incapable(m)) return 'asleep';
-    if (m.casting) return 'busy';
+    if (m.casting || (m.flinch ?? 0) > 0) return 'busy';
     // A key for a slot it has no move in (a Pokémon knowing two moves, key 3): nothing to cast. It
     // used to look up a move with no id and throw (1,309 server errors in a week).
     if (!m.moves[slot]) return 'cooldown';

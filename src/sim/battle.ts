@@ -30,7 +30,9 @@ export type BattleEvent =
   | { type: 'status'; target: Mon; status: StatusKind }
   | { type: 'stages'; target: Mon; stat: 'atk' | 'def' | 'spe'; delta: number }
   | { type: 'tick'; target: Mon; damage: number; source: 'burn' | 'dreams' | 'poison' | 'recoil' }
-  | { type: 'heal'; mon: Mon; amount: number; move: MoveDef }
+  | { type: 'heal'; mon: Mon; amount: number; move: MoveDef; /** Whom it was drained from. */ from?: Mon }
+  /** A move's second strike goes off at (x, y) (a shattering spire, an erupting fault). */
+  | { type: 'follow-up'; attacker: Mon; move: MoveDef; x: number; y: number; index: number }
   | { type: 'thaw'; mon: Mon }
   | { type: 'dodged'; mon: Mon }
   | { type: 'telegraph'; x: number; y: number; radius: number; seconds: number; move: MoveDef }
@@ -360,10 +362,16 @@ interface Pulse {
 }
 
 export function strikeDelay(m: MoveDef): number {
+  // Stones thrown from the user's orbit: they land as they reach their target (world.ts throwOrbit).
+  if (m.orbitThrow) return ORBIT_THROW_SECONDS;
   const parts = (m.fx ?? []).filter((p) => p.anchor === 'target' && p.mode !== 'status');
   if (!parts.length) return 0;
-  return Math.min(...parts.map((p) => p.delay ?? 0));
+  // A part played along a line (vine pillars) reaches its target with its last point.
+  return Math.min(...parts.map((p) => (p.delay ?? 0) + (p.along ? (p.along - 1) * (p.stagger ?? 0.1) : 0)));
 }
+
+/** Seconds a stone thrown from its user's orbit takes to reach its target (MoveDef.orbitThrow). */
+export const ORBIT_THROW_SECONDS = 0.22;
 
 export class BattleSystem {
   events: BattleEvent[] = [];
@@ -371,6 +379,8 @@ export class BattleSystem {
   private readonly beamCarry = new WeakMap<object, Map<Mon, number>>();
   /** Hits on their way to their targets (see impactDelay). */
   inFlight: Array<{ t: number; attacker: Mon; target: Mon; m: MoveDef; x: number; y: number; fromX: number; fromY: number; tele?: boolean; radius?: number }> = [];
+  /** Moves' second strikes still to come (MoveDef.followUps). */
+  echoes: Array<{ t: number; attacker: Mon; target: Mon; m: MoveDef; index: number; x: number; y: number }> = [];
   /** Line of fire for shots and area moves (set by the match from its map; none in tests). */
   shotLine: ShotLine | null = null;
   /** Called with every attack that goes off (the match uses it for the Shadow Crystal; `scale`: a beam pulse's share). */
@@ -482,7 +492,7 @@ export class BattleSystem {
     const id = attacker.moves[slot];
     if (!id || attacker.fainted || attacker.casting || attacker.channel) return false;
     if ((attacker.cooldowns[slot] ?? 0) > 0) return false;
-    if (incapable(attacker)) return false;
+    if (incapable(attacker) || (attacker.flinch ?? 0) > 0) return false;
     const m = move(id);
     if (attacker.status === 'paralysis' && this.rng.chance(CONFIG.battle.paralysisSkipChance)) {
       attacker.cooldowns[slot] = 1;
@@ -517,6 +527,12 @@ export class BattleSystem {
       const k = d > 0.01 ? (d - back) / d : 0;
       attacker.leap = { t: 0, dur: attacker.casting.t, h: (1.4 + 0.3 * Math.min(3, attacker.species.heightM ?? 1)) * (m.leapHeight ?? 1), fx: attacker.x, fy: attacker.y, tx: attacker.x + dx * k, ty: attacker.y + dy * k, slam: true };
       attacker.anim.play(hasAction(attacker.dex, 'Hop') ? 'Hop' : m.anim, { restart: true, loop: false });
+    } else if (m.windup && m.cast !== undefined && hasAction(attacker.dex, m.windup)) {
+      // A wind-up first (Skarmory's wings sweep back, Claydol spins), then the move's own animation
+      // takes over so that its strike frame comes as the cast ends (stepMon).
+      attacker.anim.play(m.windup, { restart: true, loop: true });
+      const strike = strikeTime(attacker.dex, castAction(attacker, m)).seconds;
+      attacker.casting.windup = Math.max(0.05, Math.min(attacker.casting.t - 0.05, strike ?? 0.25));
     } else {
       attacker.anim.play(castAction(attacker, m), { restart: true, loop: false });
       // The move goes off on the attack animation's strike frame (SpriteCollab's HitFrame), so the
@@ -584,6 +600,10 @@ export class BattleSystem {
       if (c > 0) mon.cooldowns[i] = Math.max(0, c - dt);
     }
     if (mon.flash > 0) mon.flash -= dt;
+    if (mon.flinch !== undefined) {
+      mon.flinch -= dt;
+      if (mon.flinch <= 0) mon.flinch = undefined;
+    }
     if (mon.status === 'sleep') {
       mon.statusTimer -= dt;
       if (mon.statusTimer <= 0 && !mon.inDark) {
@@ -624,6 +644,10 @@ export class BattleSystem {
       this.stepChannel(mon, dt, candidates);
     } else if (mon.casting) {
       mon.casting.t -= dt;
+      if (mon.casting.windup !== undefined && mon.casting.t <= mon.casting.windup) {
+        mon.casting.windup = undefined;
+        mon.anim.play(castAction(mon, move(mon.casting.moveId)), { restart: true, loop: false });
+      }
       if (mon.casting.t <= 0) {
         const m = move(mon.casting.moveId);
         if (isChannel(m.id) && !mon.fainted) {
@@ -881,6 +905,7 @@ export class BattleSystem {
 
   /** Advances hits in flight; each lands if its target can still be hit. */
   stepFlights(dt: number): void {
+    if (this.echoes.length) this.stepEchoes(dt);
     if (!this.inFlight.length) return;
     const due: typeof this.inFlight = [];
     this.inFlight = this.inFlight.filter((f) => {
@@ -921,6 +946,42 @@ export class BattleSystem {
     }
   }
 
+  /**
+   * A move's second strikes (MoveDef.followUps): each goes off where the first hit landed, and
+   * strikes its target if it is still there (and can still be hit). It carries the move's flinch
+   * and drain, not its status or stat changes, and never strikes again itself.
+   */
+  private stepEchoes(dt: number): void {
+    const due: typeof this.echoes = [];
+    this.echoes = this.echoes.filter((e) => {
+      e.t -= dt;
+      if (e.t > 1e-6) return true;
+      due.push(e);
+      return false;
+    });
+    for (const e of due) {
+      const f = e.m.followUps?.[e.index];
+      if (!f) continue;
+      this.events.push({ type: 'follow-up', attacker: e.attacker, move: e.m, x: e.x, y: e.y, index: e.index });
+      if (e.attacker.fainted || !BattleSystem.active(e.target) || !this.isEnemy(e.attacker, e.target)) continue;
+      if (e.target.dodge && e.target.dodge.safe > 0) {
+        this.events.push({ type: 'dodged', mon: e.target });
+        continue;
+      }
+      if (Math.hypot(e.target.x - e.x, e.target.y - e.y) > CONFIG.battle.telegraph.radius + hitPad(e.target.species)) continue;
+      this.landHit(e.attacker, e.target, { ...e.m, power: f.power, followUps: undefined, status: undefined, stages: undefined });
+    }
+  }
+
+  /** Knocked out of its move and kept from attacking for a moment (not bosses, legends or Alphas). */
+  private makeFlinch(target: Mon): void {
+    if (target.boss || target.legend || target.landBoss || target.alpha || target.shadow) return;
+    this.interrupt(target);
+    target.flinch = CONFIG.battle.flinchSeconds;
+    if (!target.fainted) target.anim.play('Hurt', { restart: true, loop: false });
+    this.events.push({ type: 'text', mon: target, text: 'Flinched!' });
+  }
+
   /** One Pokémon struck by a move: damage, the hit event, status and stat changes. */
   private landHit(attacker: Mon, target: Mon, m: MoveDef, pulse?: Pulse): void {
     m = this.struggleFor(attacker, target, m);
@@ -944,7 +1005,7 @@ export class BattleSystem {
         const back = Math.min(attacker.maxHp - attacker.hp, Math.max(took > 0 ? 1 : 0, Math.floor(took * m.drain)));
         if (back > 0) {
           attacker.hp += back;
-          this.events.push({ type: 'heal', mon: attacker, amount: back, move: m });
+          this.events.push({ type: 'heal', mon: attacker, amount: back, move: m, from: target });
         }
       }
       target.flash = HIT_FLASH;
@@ -981,6 +1042,11 @@ export class BattleSystem {
       this.events.push({ type: 'thaw', mon: target });
     }
     if (r.effectiveness === 0) return;
+    // Its second strikes, on the spot where this one landed (a Pokémon that gets clear of it is spared).
+    if (m.followUps && !pulse) {
+      m.followUps.forEach((f, index) => this.echoes.push({ t: f.delay, attacker, target, m, index, x: target.x, y: target.y }));
+    }
+    if (m.flinch && r.damage > 0 && !target.fainted && this.rng.chance(m.flinch)) this.makeFlinch(target);
     if (m.status && !target.status && !target.fainted && this.rng.chance(m.status.chance)) this.applyStatus(target, m.status.kind, attacker);
     if (m.stages?.target && this.rng.chance(m.stages.chance)) {
       for (const [stat, delta] of Object.entries(m.stages.target) as Array<['atk' | 'def', number]>) this.changeStage(target, stat, delta);

@@ -163,7 +163,8 @@ def main():
         if m['id'] in DASHES:
             m['contact'] = True
             m['fx'] = [p for p in m.get('fx', []) if p['anchor'] != 'projectile']
-        for p in m.get('fx', []) or []:
+        # Signature moves keep their hand-tuned launch points.
+        for p in ([] if m.get('signature') else m.get('fx', []) or []):
             ranged = p['anchor'] == 'projectile' or (p['anchor'] == 'attacker' and p.get('mode') in ('beam', 'stream'))
             if not ranged:
                 p.pop('origin', None)
@@ -174,7 +175,8 @@ def main():
                 p['origin'] = 'body'
             else:
                 p.pop('origin', None)
-        if m.get('signature') or m['category'] == 'status' or m['power'] <= 0:
+        # (Pikachu Libre's Lucha Lunge: a hand-tuned cooldown, like a signature move's.)
+        if m.get('signature') or m['id'] == 'lucha-lunge' or m['category'] == 'status' or m['power'] <= 0:
             m.setdefault('cooldown', 6)
             continue
         m['cooldown'] = cooldown(m, channel)
@@ -201,9 +203,13 @@ def main():
                        "Mind to special ones); other status TMs (Will-O-Wisp, Thunder Wave, Hypnosis) go to anyone. Every TM here "
                        "earns its slot in this game's real-time two-move battles; the dull ones were cut. Icon = "
                        "assets/items/tm-<type>.png. Rare TMs (the strongest attacks and the best set-up moves) only come from "
-                       "Ultra Ball loot and Alpha prizes.")
+                       "Ultra Ball loot and Alpha prizes. Retired TMs (retired: true) are no longer dropped by loot or Alpha "
+                       "prizes; players who already have one can still use it (and chests keep it).")
+    retired = {x['id'] for x in tms.get('tms', []) if x.get('retired')}
     tms['tms'] = [{'id': f'tm-{i}', 'move': i, 'rare': False} for i in COMMON if i in all_ids] + \
                  [{'id': f'tm-{i}', 'move': i, 'rare': True} for i in RARE if i in all_ids]
+    # Retired TMs (data/items/tms.json, set by hand) stay retired.
+    tms['tms'] = [{**t, 'retired': True} if t['id'] in retired else t for t in tms['tms']]
     json.dump(tms, open(TMS, 'w'), indent=2, ensure_ascii=False)
     open(TMS, 'a').write('\n')
     print(f"{len(tms['tms'])} TMs")

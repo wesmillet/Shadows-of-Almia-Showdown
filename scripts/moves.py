@@ -377,12 +377,13 @@ def main():
     # move ids to rewrite those, or --all to rewrite everything from RECIPES.
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     redo_all = '--all' in sys.argv
-    missing = [mid for mid in by if mid not in RECIPES and (redo_all or not by[mid].get('fx'))]
+    # (A move thrown from its user's orbiting stones has no effects of its own: world.ts throwOrbit draws it.)
+    missing = [mid for mid in by if mid not in RECIPES and (redo_all or not (by[mid].get('fx') or by[mid].get('orbitThrow')))]
     if missing: sys.exit(f'no recipe for: {missing}')
     for mid, (kind, chance) in EXTRA_STATUS.items():
         if mid in by and 'status' not in by[mid]: by[mid]['status'] = {'kind': kind, 'chance': chance}
     for mid, m in by.items():
-        if not (redo_all or mid in args or not m.get('fx')): continue
+        if not (redo_all or mid in args or not m.get('fx')) or (m.get('orbitThrow') and mid not in RECIPES): continue
         parts, shake = RECIPES[mid]
         m['fx'] = parts
         if shake: m['shake'] = shake

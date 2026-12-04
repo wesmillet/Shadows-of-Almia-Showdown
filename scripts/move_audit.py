@@ -41,7 +41,10 @@ def main():
     raw = open(PATH, encoding='utf-8').read()
     data = json.loads(raw)
     by = {m['id']: m for m in data['moves']}
+    # Signature moves and Pikachu Libre's Lucha Lunge keep their hand-tuned dash, knock and drain.
+    hand = {mid for mid, m in by.items() if m.get('signature')} | {'lucha-lunge'}
     for mid, m in by.items():
+        if mid in hand: continue
         if mid in DASH: m['dash'] = DASH[mid]
         else: m.pop('dash', None)
         if mid in KNOCK: m['knock'] = KNOCK[mid]
@@ -84,7 +87,7 @@ def main():
         by[mid]['drain'] = share
         by[mid]['fx'] = [p for p in by[mid]['fx'] if p['anchor'] != 'attacker']
     for mid, m in by.items():
-        if mid not in DRAIN: m.pop('drain', None)
+        if mid not in DRAIN and mid not in hand: m.pop('drain', None)
     # Vine Whip's vine: a thin green lash from its user to the target (fx_108, the slim beam strip,
     # tinted) and a quick cut where it lands. Its old effect (fx_064, vines sprouting round the target)
     # took a third of a second to grow, so the hit came long before anything showed.

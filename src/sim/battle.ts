@@ -492,7 +492,7 @@ export class BattleSystem {
     const id = attacker.moves[slot];
     if (!id || attacker.fainted || attacker.casting || attacker.channel) return false;
     if ((attacker.cooldowns[slot] ?? 0) > 0) return false;
-    if (incapable(attacker) || (attacker.flinch ?? 0) > 0) return false;
+    if (incapable(attacker) || (attacker.flinch ?? 0) > 0 || attacker.relocate) return false;
     const m = move(id);
     if (attacker.status === 'paralysis' && this.rng.chance(CONFIG.battle.paralysisSkipChance)) {
       attacker.cooldowns[slot] = 1;
@@ -600,6 +600,15 @@ export class BattleSystem {
       if (c > 0) mon.cooldowns[i] = Math.max(0, c - dt);
     }
     if (mon.flash > 0) mon.flash -= dt;
+    // Come down as its own meteor: it is where it landed.
+    if (mon.relocate) {
+      mon.relocate.t -= dt;
+      if (mon.relocate.t <= 0) {
+        mon.x = mon.px = mon.relocate.x;
+        mon.y = mon.py = mon.relocate.y;
+        mon.relocate = null;
+      }
+    }
     if (mon.flinch !== undefined) {
       mon.flinch -= dt;
       if (mon.flinch <= 0) mon.flinch = undefined;
@@ -722,6 +731,7 @@ export class BattleSystem {
       }
     }
     this.events.push({ type: 'resolve', attacker, move: m, area, hits, ...(pulse ? { pulse: true } : {}) });
+    if (!pulse) this.carryUser(attacker, m, area, hits);
     if (m.category !== 'status' && m.shape !== 'self') this.onResolve?.(attacker, m, area, pulse?.scale ?? 1);
     for (const target of hits) {
       if (target === attacker) continue;
@@ -970,6 +980,31 @@ export class BattleSystem {
       }
       if (Math.hypot(e.target.x - e.x, e.target.y - e.y) > CONFIG.battle.telegraph.radius + hitPad(e.target.species)) continue;
       this.landHit(e.attacker, e.target, { ...e.m, power: f.power, followUps: undefined, status: undefined, stages: undefined });
+    }
+  }
+
+  /**
+   * Moves that take their user somewhere: a dash that carries on through its target (Steven's
+   * Armaldo), a user that comes down as its own meteor and lands by its target (Steven's Metagross).
+   */
+  private carryUser(a: Mon, m: MoveDef, area: Area, hits: Mon[]): void {
+    const t = hits.find((h) => h !== a) ?? null;
+    const gx = t ? t.x : area.tx;
+    const gy = t ? t.y : area.ty;
+    const d = Math.hypot(gx - a.x, gy - a.y);
+    const ux = d > 1e-3 ? (gx - a.x) / d : area.fx;
+    const uy = d > 1e-3 ? (gy - a.y) / d : area.fy;
+    if (m.through && isContact(m)) {
+      const dist = (t ? d + bodyRadius(t.species) * 0.75 + bodyRadius(a.species) * 0.75 : 0) + m.through;
+      const speed = 9;
+      a.dashOn = { vx: ux * speed, vy: uy * speed, t: dist / speed };
+      if (hasAction(a.dex, 'Swing')) a.anim.play('Swing', { restart: true, loop: false });
+    }
+    if (t && m.fx?.some((p) => p.anchor === 'sky' && p.fromUser)) {
+      // It lands just in front of the target, the moment before the blast shows (it is hidden till then).
+      const wait = Math.max(CONFIG.battle.skyDrop.minSeconds, impactDelay(a, t, m));
+      const back = 0.15 + Math.min(1.2, bodyRadius(a.species) * 0.75) + bodyRadius(t.species) * 0.75;
+      a.relocate = { t: Math.max(0, wait - 0.05), x: t.x - ux * back, y: t.y - uy * back };
     }
   }
 

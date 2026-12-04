@@ -141,6 +141,10 @@ export interface Mon {
   lunge?: { t: number; dur: number; target: Mon | null; tx: number; ty: number; stop: number; /** Tiles a second it can cover (it cannot catch a target that outruns it). */ speed?: number; /** Tiles it may still travel (a little over its planned lunge, for a target that sidesteps). */ budget?: number; /** Seconds of wind-up before it sets off (it strikes on the move's planned time). */ wait?: number } | null;
   /** A shove from a contact hit: velocity in tiles a second and seconds left. */
   knock?: { vx: number; vy: number; t: number } | null;
+  /** Carried on through its target after a dashing strike (MoveDef.through): tiles a second, seconds left. */
+  dashOn?: { vx: number; vy: number; t: number } | null;
+  /** It came down as its own move (a meteor): it lands here when the move does (seconds left). */
+  relocate?: { t: number; x: number; y: number } | null;
   /** Moves used so far (counts casts), and the cast Life Orb last took its recoil for. */
   castSeq?: number;
   orbPaid?: number;

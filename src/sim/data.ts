@@ -304,6 +304,8 @@ export interface MoveDef {
   orbitThrow?: boolean;
   /** Afterimages trail the user while it dashes. */
   afterimage?: boolean;
+  /** A dashing contact move that carries its user on through the target, this many tiles past it. */
+  through?: number;
   /** A drain shows the HP flowing back from the target as this effect (leaves, bubbles). */
   drainFx?: string;
 }

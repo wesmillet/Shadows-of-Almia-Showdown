@@ -93,7 +93,7 @@ export function drawMon(view: View, m: Mon, alpha: number, lift = 0, scaleMul = 
   const orbit = !!m.species.orbit && !m.fainted;
   if (orbit) drawOrbit(view, m, sx, sy, s, 0);
   // Afterimages: a phantom's always, and a dashing move's (MoveDef.afterimage) while it dashes.
-  const dashing = !!m.lunge && !!m.casting && !!MOVES.get(m.casting.moveId)?.afterimage;
+  const dashing = (!!m.lunge && !!m.casting && !!MOVES.get(m.casting.moveId)?.afterimage) || !!m.dashOn;
   if ((m.species.phantom || dashing) && !at && !m.fainted) drawPhantom(view, m, p as { x: number; y: number }, f, s, sy - dy);
   if (m.shadow) {
     // Shadow Lugia (its own Shadow sprites): a pulsing black aura with a violet rim.
@@ -628,7 +628,7 @@ function drawOrbit(view: View, m: Mon, sx: number, sy: number, s: number, layer:
     const oy = cy + (5 * Math.sin(a) + 2 * Math.sin(a * 2 + i)) * s;
     let x = ox;
     let y = oy;
-    let big = 1 + st.widen;
+    let big = 1 + 0.25 * st.widen;
     const live = thr ? orbitThrows.get(m.id) : undefined;
     if (live) {
       // Thrown: out to its target, a moment out of sight there (the hit), then back in an arc.
@@ -640,21 +640,21 @@ function drawOrbit(view: View, m: Mon, sx: number, sy: number, s: number, layer:
         const u = k / ORBIT_THROW_SECONDS;
         x = ox + (tx - ox) * u * u;
         y = oy + (ty - oy) * u * u;
-        big = 2;
+        big = 1.5;
       } else if (k >= ORBIT_THROW_SECONDS && k < ORBIT_THROW_SECONDS + 0.08) continue;
       else if (k >= ORBIT_THROW_SECONDS + 0.08 && k < ORBIT_THROW_SECONDS + 0.08 + THROW_BACK) {
         const u = (k - ORBIT_THROW_SECONDS - 0.08) / THROW_BACK;
         const e = 1 - (1 - u) ** 3;
         x = tx + (ox - tx) * e;
         y = ty + (oy - ty) * e - Math.sin(u * Math.PI) * 26 * s;
-        big = u < 0.6 ? 2 : 1 + st.widen;
+        big = u < 0.6 ? 1.5 : 1 + 0.25 * st.widen;
       }
       // In flight it is in front of everything; in the orbit, the far side goes behind the body.
       if (k >= 0 && k < ORBIT_THROW_SECONDS + 0.08 + THROW_BACK) {
         if (layer === 0) continue;
       } else if ((Math.sin(a) < 0) !== (layer === 0)) continue;
     } else if ((Math.sin(a) < 0) !== (layer === 0)) continue;
-    const sz = s * Math.round(big * 2) / 2;
+    const sz = s * big;
     ctx.drawImage(img, Math.round((x - art.cx * sz) / px) * px, Math.round((y - art.cy * sz) / px) * px, img.width * sz, img.height * sz);
   }
   ctx.restore();

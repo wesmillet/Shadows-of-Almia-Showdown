@@ -2900,6 +2900,17 @@ export class Match {
     if (l.t >= l.dur) m.lunge = null;
   }
 
+  /** Carrying on through the target after a dashing strike (battle.ts, MoveDef.through). Walls stop it. */
+  private stepDashOn(m: Mon, dt: number): void {
+    const c = m.dashOn;
+    if (!c) return;
+    const step = Math.min(dt, c.t);
+    tryMove(this.ground, m, c.vx * step, c.vy * step, 0.22);
+    m.dir = dirFromVector(c.vx, c.vy, m.dir);
+    c.t -= dt;
+    if (c.t <= 0 || m.fainted) m.dashOn = null;
+  }
+
   /** A shove from a contact hit (battle.shove): a short slide away from the attacker. */
   private stepKnock(m: Mon, dt: number): void {
     const k = m.knock;
@@ -3252,6 +3263,7 @@ export class Match {
       this.stepSlam(m, dt);
       this.stepLunge(m, dt);
       this.stepKnock(m, dt);
+      this.stepDashOn(m, dt);
       this.battle.stepMon(m, dt, () => this.mons());
       // Pokémon on a ladder face the cliff while they climb.
       m.anim.dir = this.ground.onLadder?.(Math.floor(m.x), Math.floor(m.y)) ? 4 : m.dir;

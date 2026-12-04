@@ -48,6 +48,9 @@ const CSS = `
 .almia-trade .wonder { margin-top: 6px; padding: 10px 12px; border: 2px dashed #c2611a; background: #fff6e4; }
 .almia-trade .wonder .find select { flex: 1; }
 .almia-trade .news { color: #2f7a3a; padding: 4px 0; }
+.almia-trade .sorter { display: flex; gap: 8px; margin-top: 10px; }
+.almia-trade .sorter select { width: auto; flex: 0 0 auto; }
+.almia-trade .sorter input { flex: 1; min-width: 0; }
 .almia-card { width: min(380px, calc(100vw - 24px)) !important; text-align: center; }
 .almia-card .big { font-size: 22px; margin: 4px 0; }
 .almia-card .sub { color: #8a6a4a; font-size: 13px; margin-bottom: 10px; }
@@ -61,6 +64,35 @@ let styled = false;
 function cardText(c: Card | null): string {
   if (!c) return '(gone)';
   return `${c.shiny ? '★ ' : ''}${c.shadow ? 'Shadow ' : ''}${c.name} Lv ${c.level}${c.alpha ? ' · Alpha' : ''}`;
+}
+
+type SortKey = 'name' | 'level' | 'dex' | 'new' | 'shiny';
+const SORTS: Array<[SortKey, string]> = [['name', 'Name A to Z'], ['level', 'Level, highest first'], ['dex', 'Pokédex number'], ['new', 'Newest first'], ['shiny', 'Shiny and Alpha first']];
+const SORT_KEY = 'almia.trade.sort';
+
+function loadSort(): SortKey {
+  try {
+    const v = localStorage.getItem(SORT_KEY);
+    if (SORTS.some(([k]) => k === v)) return v as SortKey;
+  } catch {
+    /* storage blocked */
+  }
+  return 'name';
+}
+
+/** The cards in this order, keeping only names that contain `search`. */
+function sorted(cards: Card[], key: SortKey, search: string): Card[] {
+  const q = search.trim().toLowerCase();
+  const list = q ? cards.filter((c) => c.name.toLowerCase().includes(q)) : cards.slice();
+  const byName = (a: Card, b: Card): number => a.name.localeCompare(b.name) || b.level - a.level;
+  const cmp: Record<SortKey, (a: Card, b: Card) => number> = {
+    name: byName,
+    level: (a, b) => b.level - a.level || byName(a, b),
+    dex: (a, b) => a.dex.localeCompare(b.dex) || b.level - a.level,
+    new: (a, b) => b.pcId - a.pcId,
+    shiny: (a, b) => Number(!!b.shiny) - Number(!!a.shiny) || Number(!!b.alpha) - Number(!!a.alpha) || byName(a, b),
+  };
+  return list.sort(cmp[key]);
 }
 
 /** Opens the trading dialog; resolves when it closes. */
@@ -101,6 +133,27 @@ export function openTrades(net: Connection, startWith?: string): Promise<void> {
       if (e.target === wrap) close();
     });
     let offers: Offer[] = [];
+    // How the Pokémon lists are sorted and searched (players with hundreds couldn't find one).
+    let sortKey = loadSort();
+    let search = '';
+    let lists: Array<{ sel: HTMLSelectElement; cards: () => Card[]; empty: string }> = [];
+    const fill = (l: (typeof lists)[number]): void => {
+      const keep = l.sel.value;
+      l.sel.innerHTML = '';
+      const all = l.cards();
+      const shown = sorted(all, sortKey, search);
+      if (!all.length) l.sel.appendChild(new Option(l.empty, ''));
+      else if (!shown.length) l.sel.appendChild(new Option(`No match for "${search.trim()}"`, ''));
+      for (const c of shown) l.sel.appendChild(new Option(cardText(c), String(c.pcId)));
+      if (keep && shown.some((c) => String(c.pcId) === keep)) l.sel.value = keep;
+    };
+    const list = (cards: () => Card[], empty: string): HTMLSelectElement => {
+      const sel = el('select');
+      const l = { sel, cards, empty };
+      lists.push(l);
+      fill(l);
+      return sel;
+    };
     const say = (text: string, err = false): void => {
       note = text;
       noteErr = err;
@@ -125,6 +178,34 @@ export function openTrades(net: Connection, startWith?: string): Promise<void> {
       box.appendChild(el('h2', '', 'Trade'));
       box.appendChild(el('p', '', 'Swap Pokémon from your PC with another trainer. They accept or decline when they next look.'));
       const tradable = mine.filter((c) => !c.wonder);
+      lists = [];
+      // Sort and search: applies to every list of Pokémon below, without redrawing (typing keeps its place).
+      const sorter = el('div', 'sorter');
+      const sortSel = el('select');
+      sortSel.setAttribute('aria-label', 'Sort Pokémon by');
+      for (const [k, label] of SORTS) sortSel.appendChild(new Option(`Sort: ${label}`, k));
+      sortSel.value = sortKey;
+      sortSel.onchange = () => {
+        sortKey = sortSel.value as SortKey;
+        try {
+          localStorage.setItem(SORT_KEY, sortKey);
+        } catch {
+          /* storage blocked: lasts this visit */
+        }
+        for (const l of lists) fill(l);
+      };
+      const find2 = el('input');
+      find2.placeholder = 'Search by name';
+      find2.setAttribute('aria-label', 'Search Pokémon by name');
+      find2.maxLength = 24;
+      find2.value = search;
+      find2.addEventListener('keydown', (e) => e.stopPropagation());
+      find2.addEventListener('input', () => {
+        search = find2.value;
+        for (const l of lists) fill(l);
+      });
+      sorter.append(sortSel, find2);
+      box.appendChild(sorter);
       box.appendChild(el('h3', '', 'Wonder Trade'));
       const w = el('div', 'wonder');
       for (const n of wonder.news) w.appendChild(el('div', 'news', `Your ${cardText(n.gave)} went to ${n.partner}, who sent you ${cardText(n.got)}!`));
@@ -142,12 +223,11 @@ export function openTrades(net: Connection, startWith?: string): Promise<void> {
       } else {
         w.appendChild(el('div', 'hint', 'Send one Pokémon off and get a surprise from another trainer.'));
         const row = el('div', 'find');
-        const pick = el('select');
-        if (!tradable.length) pick.appendChild(new Option('Your PC is empty', ''));
-        for (const c of tradable) pick.appendChild(new Option(cardText(c), String(c.pcId)));
+        const pick = list(() => tradable, 'Your PC is empty');
         const go = el('button', 'almia-btn', 'Send');
         go.disabled = !tradable.length;
         go.onclick = async () => {
+          if (!pick.value) return;
           go.disabled = true;
           const r = await net.api<{ text?: string }>('/api/wonder', { give: Number(pick.value) });
           say(r.error ?? r.text ?? '', !!r.error);
@@ -219,11 +299,9 @@ export function openTrades(net: Connection, startWith?: string): Promise<void> {
       box.appendChild(find);
       if (theirs && theirs.pc.length) {
         const pair = el('div', 'pair');
-        const pickMine = el('select');
-        const pickTheirs = el('select');
-        if (!tradable.length) pickMine.appendChild(new Option('Your PC is empty', ''));
-        for (const c of tradable) pickMine.appendChild(new Option(cardText(c), String(c.pcId)));
-        for (const c of theirs.pc) pickTheirs.appendChild(new Option(cardText(c), String(c.pcId)));
+        const pickMine = list(() => tradable, 'Your PC is empty');
+        const them = theirs;
+        const pickTheirs = list(() => them.pc, 'Nothing to trade');
         const a = el('div');
         a.append(el('label', '', 'You give'), pickMine);
         const b = el('div');
@@ -234,6 +312,7 @@ export function openTrades(net: Connection, startWith?: string): Promise<void> {
         const sendBtn = el('button', 'almia-btn', 'Send offer');
         sendBtn.disabled = !tradable.length;
         sendBtn.onclick = async () => {
+          if (!pickMine.value || !pickTheirs.value) return say('Pick a Pokémon on both sides', true);
           const r = await net.api<{ ok?: boolean; text?: string }>('/api/trades/offer', { give: Number(pickMine.value), want: Number(pickTheirs.value) });
           say(r.error ?? r.text ?? 'Offer sent', !!r.error);
           if (!r.error) void refresh();

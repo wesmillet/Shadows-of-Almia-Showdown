@@ -567,7 +567,7 @@ export class OnlineScreen implements Screen {
       let f = 0;
       while (f < durs.length - 1 && tick >= (durs[f] as number)) tick -= durs[f++] as number;
       // the seat: his feet hidden behind its body, his top half above its back
-      this.teaserSteven(fx, fy - 6 * ss, Math.max(2, Math.round(2 * s)), 0);
+      this.teaserSteven(fx, fy - 10 * ss, Math.max(2, Math.round(2 * s)), 0);
       h.save();
       h.imageSmoothingEnabled = false;
       h.drawImage(sk, f * m.w, 0, m.w, m.h, Math.round(fx - (m.w * ss) / 2), Math.round(fy - m.ground * ss), m.w * ss, m.h * ss);

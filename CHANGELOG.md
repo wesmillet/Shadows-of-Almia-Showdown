@@ -9,7 +9,7 @@ deploy (1.6, 1.7, 1.8...); the major number goes up for a big new chapter (a new
 stadium challenge), and the minor starts again at 0 (2.0). A section being written is titled
 "Update X.Y (not live yet)"; at deploy it becomes "Update X.Y: <date>".
 
-## Update 2.0 (not live yet)
+## Update 2.0: December 4
 
 - Steven Stone has arrived! Find an S.S. Anne Ticket to challenge him.
 - You can now sort and search your Pokémon in the trade menu.

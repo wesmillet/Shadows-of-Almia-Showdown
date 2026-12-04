@@ -74,6 +74,8 @@ export interface AchievementContext {
   life: { matches: number; wins: number; catches: number; knockouts: number; eliminations?: number; damage: number };
   level: number;
   pc: number;
+  /** Shiny Pokémon this trainer has extracted into their PC themselves (not traded in). */
+  shinyExtracted?: number;
 }
 
 export interface Achievement {
@@ -101,8 +103,10 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'damage_5000', name: 'Heavy Hitter', desc: 'Deal 5,000 damage in one match', title: 'Heavy Hitter', check: (c) => (c.match?.stats.damage ?? 0) >= 5000 },
   { id: 'survivor', name: 'Storm Chaser', desc: 'Survive 10 minutes in one match', check: (c) => (c.match?.stats.timeSurvived ?? 0) >= 600 },
   { id: 'full_party', name: 'Full House', desc: 'Finish a match with six Pokémon', check: (c) => (c.match?.party.length ?? 0) >= 6 },
-  { id: 'shiny', name: 'Something Sparkly', desc: 'Finish a match with a shiny Pokémon', title: 'Shiny Hunter', look: 'civ_07', check: (c) => !!c.match?.party.some((m) => m.shiny) },
-  { id: 'alpha', name: 'Alpha Wrangler', desc: 'Finish a match with an alpha Pokémon', look: 'union_08', check: (c) => !!c.match?.party.some((m) => m.alpha) },
+  { id: 'shiny', name: 'Something Sparkly', desc: 'Finish a match with a shiny Pokémon', title: 'Shiny Hunter', check: (c) => !!c.match?.party.some((m) => m.shiny) },
+  { id: 'alpha', name: 'Alpha Wrangler', desc: 'Finish a match with an alpha Pokémon', check: (c) => !!c.match?.party.some((m) => m.alpha) },
+  { id: 'matches_100', name: 'Swift Ranger', desc: 'Complete 100 matches', look: 'union_08', check: (c) => c.life.matches >= 100 },
+  { id: 'shiny_extract_5', name: 'Explorer', desc: 'Extract 5 shiny Pokémon', look: 'civ_07', check: (c) => (c.shinyExtracted ?? 0) >= 5 },
   { id: 'legend', name: 'Legend Tamer', desc: 'Finish a match with a legendary Pokémon', title: 'Legend Tamer', check: (c) => !!c.match?.party.some((m) => m.legend) },
   { id: 'level_50_mon', name: 'Raised Right', desc: 'Finish a match with a Pokémon at level 50 or higher', check: (c) => !!c.match?.party.some((m) => m.level >= 50) },
   // (The ranked achievements, Ranked Victor, Gold Standard, Diamond Hands and Master Ranger, left with
@@ -130,8 +134,8 @@ export function titlesFor(earned: Iterable<string>): string[] {
  * The trainer looks on offer for now: the Ranger, male (the game's own player Ranger) and female,
  * both free for everyone from the start, and three earned ones: the lab coat (union_05) for 25 wins,
  * the old man (civ_09) for 50 wins, the orange Ranger (union_06) for 50 Pokémon in the PC, the
- * Swift Ranger (union_08) for finishing with an Alpha and the Explorer (civ_07) for finishing with a
- * shiny (their achievements, below). Every other look is hidden: its art and players' saved
+ * Swift Ranger (union_08) for 100 matches and the Explorer (civ_07) for extracting 5 shiny Pokémon
+ * (their achievements, below). Every other look is hidden: its art and players' saved
  * picks stay, but it can not be picked or worn (a player saved in one wears DEFAULT_LOOK). Add a
  * look here to bring it back under its old unlock (LOOK_LEVELS, an achievement, a Mystery Gift).
  */

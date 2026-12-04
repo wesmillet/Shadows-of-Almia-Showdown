@@ -1159,6 +1159,18 @@ export class Accounts {
     return canWear(look, levelOf(this.xp(userId)).level, this.earned(userId));
   }
 
+  /**
+   * Shiny Pokémon this trainer extracted themselves (a win's pick, a voucher, Steven's prize): the
+   * extractions logged since the collection log began, or, for older ones, the shinies of theirs still in
+   * their PC that they did not trade for, whichever is more.
+   */
+  shinyExtracted(userId: number): number {
+    const logged = (this.db.prepare("SELECT COUNT(*) AS n FROM collection_log WHERE user_id = ? AND action IN ('add:win', 'add:voucher', 'add:steven') AND json_extract(detail, '$.shiny') = 1").get(userId) as { n: number }).n;
+    const kept = (this.db.prepare(`SELECT COUNT(*) AS n FROM pc WHERE user_id = ? AND json_extract(entry, '$.shiny') = 1 AND json_extract(entry, '$.via') IN ('win', 'voucher', 'steven')
+      AND id NOT IN (SELECT pc_id FROM collection_log WHERE user_id = ? AND action IN ('trade:in', 'wonder:in') AND pc_id IS NOT NULL)`).get(userId, userId) as { n: number }).n;
+    return Math.max(logged, kept);
+  }
+
   /** Awards any achievements newly earned (after a match, or `match` null after an extraction). */
   checkAchievements(userId: number, match: MatchFacts | null): Progress['achievements'] {
     const have = new Set(this.earned(userId));
@@ -1167,6 +1179,7 @@ export class Accounts {
       match, life: { matches: st.matches, wins: st.wins, catches: st.catches, knockouts: st.knockouts, eliminations: st.eliminations, damage: st.damage },
       level: levelOf(this.xp(userId)).level,
       pc: (this.db.prepare('SELECT COUNT(*) AS n FROM pc WHERE user_id = ?').get(userId) as { n: number }).n,
+      shinyExtracted: this.shinyExtracted(userId),
     };
     const out: Progress['achievements'] = [];
     for (const a of ACHIEVEMENTS) {

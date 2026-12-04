@@ -49,7 +49,7 @@ describe('achievements, titles and looks', () => {
   });
 
   it('offers the male and female Ranger free, three earned looks, and hides the rest', () => {
-    expect(SHOWN_LOOKS).toEqual(['union_00', 'union_03', 'union_05', 'civ_09', 'union_06']);
+    expect(SHOWN_LOOKS).toEqual(['union_00', 'union_03', 'union_05', 'civ_09', 'union_06', 'union_08', 'civ_07']);
     expect(canWear('union_00', 1, [])).toBe(true);
     expect(canWear('union_03', 1, [])).toBe(true);
     expect(isFreeLook('union_03')).toBe(true);

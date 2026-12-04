@@ -101,8 +101,8 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'damage_5000', name: 'Heavy Hitter', desc: 'Deal 5,000 damage in one match', title: 'Heavy Hitter', check: (c) => (c.match?.stats.damage ?? 0) >= 5000 },
   { id: 'survivor', name: 'Storm Chaser', desc: 'Survive 10 minutes in one match', check: (c) => (c.match?.stats.timeSurvived ?? 0) >= 600 },
   { id: 'full_party', name: 'Full House', desc: 'Finish a match with six Pokémon', check: (c) => (c.match?.party.length ?? 0) >= 6 },
-  { id: 'shiny', name: 'Something Sparkly', desc: 'Finish a match with a shiny Pokémon', title: 'Shiny Hunter', check: (c) => !!c.match?.party.some((m) => m.shiny) },
-  { id: 'alpha', name: 'Alpha Wrangler', desc: 'Finish a match with an alpha Pokémon', check: (c) => !!c.match?.party.some((m) => m.alpha) },
+  { id: 'shiny', name: 'Something Sparkly', desc: 'Finish a match with a shiny Pokémon', title: 'Shiny Hunter', look: 'civ_07', check: (c) => !!c.match?.party.some((m) => m.shiny) },
+  { id: 'alpha', name: 'Alpha Wrangler', desc: 'Finish a match with an alpha Pokémon', look: 'union_08', check: (c) => !!c.match?.party.some((m) => m.alpha) },
   { id: 'legend', name: 'Legend Tamer', desc: 'Finish a match with a legendary Pokémon', title: 'Legend Tamer', check: (c) => !!c.match?.party.some((m) => m.legend) },
   { id: 'level_50_mon', name: 'Raised Right', desc: 'Finish a match with a Pokémon at level 50 or higher', check: (c) => !!c.match?.party.some((m) => m.level >= 50) },
   // (The ranked achievements, Ranked Victor, Gold Standard, Diamond Hands and Master Ranger, left with
@@ -129,12 +129,13 @@ export function titlesFor(earned: Iterable<string>): string[] {
 /**
  * The trainer looks on offer for now: the Ranger, male (the game's own player Ranger) and female,
  * both free for everyone from the start, and three earned ones: the lab coat (union_05) for 25 wins,
- * the old man (civ_09) for 50 wins and the orange Ranger (union_06) for 50 Pokémon in the PC (their
- * achievements, below). Every other look is hidden: its art and players' saved
+ * the old man (civ_09) for 50 wins, the orange Ranger (union_06) for 50 Pokémon in the PC, the
+ * Swift Ranger (union_08) for finishing with an Alpha and the Explorer (civ_07) for finishing with a
+ * shiny (their achievements, below). Every other look is hidden: its art and players' saved
  * picks stay, but it can not be picked or worn (a player saved in one wears DEFAULT_LOOK). Add a
  * look here to bring it back under its old unlock (LOOK_LEVELS, an achievement, a Mystery Gift).
  */
-export const SHOWN_LOOKS: readonly string[] = ['union_00', 'union_03', 'union_05', 'civ_09', 'union_06'];
+export const SHOWN_LOOKS: readonly string[] = ['union_00', 'union_03', 'union_05', 'civ_09', 'union_06', 'union_08', 'civ_07'];
 
 /**
  * Personal looks: worn only by the accounts listed (by account id), shown to everyone who sees them.
@@ -146,6 +147,7 @@ export const PERSONAL_LOOKS: Readonly<Record<string, readonly number[]>> = { wes
 /** What each look is called on the Trainer screen and in gifts (the rest: "Ranger 3", "Local 7"). */
 export const LOOK_NAMES: Readonly<Record<string, string>> = {
   union_00: 'Patrol Ranger', union_03: 'Trail Ranger', union_05: 'Field Researcher', civ_09: 'Island Elder', union_06: 'Blaze Ranger',
+  union_08: 'Swift Ranger', civ_07: 'Explorer',
   wes_00: 'Shadow Local (yours)', red_00: 'Red (yours)',
 };
 
@@ -184,7 +186,7 @@ export function isFreeLook(look: string): boolean {
 /** The other Ranger looks unlock with trainer levels. */
 export const LOOK_LEVELS: Record<string, number> = {
   union_01: 2, union_02: 3, union_03: 5, union_04: 7,
-  union_07: 16, union_08: 20, union_09: 25,
+  union_07: 16, union_09: 25,
 };
 
 /** What it takes to wear a look (null: free). */

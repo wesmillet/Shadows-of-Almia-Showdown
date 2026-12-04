@@ -46,15 +46,15 @@ class MusicPlayer {
 
   constructor() {
     if (typeof window === 'undefined') return;
-    const unlock = (): void => {
-      this.unlock();
-      if (this.ctx?.state === 'running') {
-        window.removeEventListener('pointerdown', unlock);
-        window.removeEventListener('keydown', unlock);
-      }
-    };
+    // Every click or key press, not just the first: the browser can suspend the sound again later
+    // (the tab put in the background, a phone call, headphones unplugged, a long idle), and it may
+    // only be resumed from a click or key press. Players reported the music going silent for good.
+    const unlock = (): void => this.unlock();
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && this.ctx && this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
+    });
   }
 
   /** Creates (or resumes) the audio context; must happen inside a click or key press. */
@@ -66,8 +66,10 @@ class MusicPlayer {
       this.master = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : this.volume;
       this.master.connect(this.ctx.destination);
+      // Once it runs again after a suspension, start whatever is wanted (apply waits for a running context).
+      this.ctx.addEventListener('statechange', () => this.apply());
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') void this.ctx.resume().catch(() => {});
     this.apply();
   }
 
@@ -78,7 +80,12 @@ class MusicPlayer {
       p = fetch(`${ASSET_ROOT}music/${id}.mp3`)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
         .then((b) => ctx.decodeAudioData(b))
-        .catch(() => null);
+        .catch(() => {
+          // A failed download (a dropped connection) is tried again the next time the track is wanted,
+          // instead of that track staying silent for the rest of the session.
+          this.buffers.delete(id);
+          return null;
+        });
       this.buffers.set(id, p);
     }
     return p;
@@ -126,6 +133,8 @@ class MusicPlayer {
     this.starting = id;
     void this.load(id).then((buf) => {
       if (this.starting === id) this.starting = null;
+      // It failed to load: try again shortly, while it is still the track wanted.
+      if (!buf && this.wanted === id) setTimeout(() => this.apply(), 5000);
       if (!buf || this.wanted !== id || this.playing?.id === id || !this.master) return;
       const src = ctx.createBufferSource();
       src.buffer = buf;

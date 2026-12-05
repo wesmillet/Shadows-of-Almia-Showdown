@@ -4634,7 +4634,20 @@ export class Match {
   private sendOut(duel: Duel, side: DuelSide, index = -1, instant = false): boolean {
     const t = side.trainer;
     if (side.throwing) return true;
-    const i = index >= 0 ? index : t.party.findIndex((m) => !m.fainted && !m.captured);
+    let i = index >= 0 ? index : t.party.findIndex((m) => !m.fainted && !m.captured);
+    // Steven sends out the Pokémon that does best against what he faces (never his ace while others stand).
+    const foe = (duel.a === side ? duel.b : duel.a).mon;
+    if (index < 0 && t.champion && foe && !foe.fainted) {
+      let best = -Infinity;
+      t.party.forEach((c, k) => {
+        if (c.fainted || c.captured || c.hp <= 0 || c.aceForm) return;
+        const sc = this.bestHit(c, foe) - this.bestHit(foe, c);
+        if (sc > best) {
+          best = sc;
+          i = k;
+        }
+      });
+    }
     const m = t.party[i];
     if (!m || m.fainted || m.captured) return false;
     t.party.splice(i, 1);

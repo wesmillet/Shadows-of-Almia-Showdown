@@ -9,7 +9,7 @@ deploy (1.6, 1.7, 1.8...); the major number goes up for a big new chapter (a new
 stadium challenge), and the minor starts again at 0 (2.0). A section being written is titled
 "Update X.Y (not live yet)"; at deploy it becomes "Update X.Y: <date>".
 
-## Update 2.0.1 (not live yet)
+## Update 2.0.1: December 5
 
 - Steven is tougher: a stronger team, smarter switching and more Full Restores.
 

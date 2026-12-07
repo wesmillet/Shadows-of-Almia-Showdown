@@ -507,6 +507,34 @@ export class OnlineScreen implements Screen {
   }
 
   /** LIVE_LOOK 'arrival': Steven rides his Skarmory in over the island at dusk. */
+  /** Per frame of a sheet: how far its body's top (the middle columns) sits below frame 0's, in art pixels. */
+  private bobCache = new Map<CanvasImageSource, number[]>();
+  private bodyBob(img: CanvasImageSource, m: { w: number; h: number; baseDurations: number[] }): number[] {
+    const hit = this.bobCache.get(img);
+    if (hit) return hit;
+    const out: number[] = [];
+    try {
+      const n = m.baseDurations.length;
+      const c = document.createElement('canvas');
+      c.width = m.w * n;
+      c.height = m.h;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      if (!g) throw new Error('no canvas');
+      g.drawImage(img, 0, 0, m.w * n, m.h, 0, 0, m.w * n, m.h);
+      const data = g.getImageData(0, 0, m.w * n, m.h).data;
+      const top = (f: number): number => {
+        for (let y = 0; y < m.h; y++) for (let x = Math.floor(m.w / 2) - 3; x <= Math.floor(m.w / 2) + 3; x++) if ((data[(y * m.w * n + f * m.w + x) * 4 + 3] ?? 0) > 40) return y;
+        return 0;
+      };
+      const t0 = top(0);
+      for (let f = 0; f < n; f++) out.push(top(f) - t0);
+    } catch {
+      /* drawn without the bob */
+    }
+    this.bobCache.set(img, out);
+    return out;
+  }
+
   private drawArrival(px: number, py: number, pw: number, ph: number): void {
     const v = this.ctx.view;
     const s = v.baseScale;
@@ -566,8 +594,10 @@ export class OnlineScreen implements Screen {
       let tick = Math.floor(this.t * 60) % total;
       let f = 0;
       while (f < durs.length - 1 && tick >= (durs[f] as number)) tick -= durs[f++] as number;
-      // the seat: his feet hidden behind its body, his top half above its back
-      this.teaserSteven(fx, fy - 10 * ss, Math.max(2, Math.round(2 * s)), 0);
+      // the seat: his feet hidden behind its body, his top half above its back; he rises and dips with
+      // its body as it flaps (the frame's own bob, measured from the art), not only with the glide
+      const rise = this.bodyBob(sk, m)[f] ?? 0;
+      this.teaserSteven(fx, fy - 7 * ss + rise * ss, Math.max(2, Math.round(2 * s)), 0);
       h.save();
       h.imageSmoothingEnabled = false;
       h.drawImage(sk, f * m.w, 0, m.w, m.h, Math.round(fx - (m.w * ss) / 2), Math.round(fy - m.ground * ss), m.w * ss, m.h * ss);

@@ -27,10 +27,10 @@ import { formAtLevel } from './evolution';
 import type { Rng } from '../core/rng';
 import { SpriteRegistry } from '../sprites/pokemonSprite';
 
-/** The merchant's stock: rare things the town stalls do not carry (evolution stones are the towns' to sell). */
+/** The merchant's stock: rare things the town stalls do not carry (evolution stones are the towns' to sell; the Lucky Egg is only his). */
 const MERCHANT_STOCK: Array<[string, number]> = [
   ['rare-candy', 1200], ['super-rod', 4000], ['master-ball', 25000], ['extraction-voucher', 6000],
-  ['leftovers', 2200], ['life-orb', 2600], ['max-revive', 8000],
+  ['leftovers', 2200], ['life-orb', 2600], ['max-revive', 8000], ['lucky-egg', 2500],
 ];
 
 /** Celeste's team. */

@@ -3465,7 +3465,11 @@ export class MatchScreen implements Screen {
       // Out of the white, the camera sweeps down the stands; then the banner.
       if (it < sc.sweep) drawLetterbox(v, 1);
       drawWash(v, 1 - it / 0.6);
-      if (it >= c.introSeconds + sc.sweep) this.stevenIntro = null;
+      if (it >= c.introSeconds + sc.sweep) {
+        this.stevenIntro = null;
+        // Shown in full: the battle can start (it waits for this, so a slow load costs no Pokémon).
+        this.match.stevenReady();
+      }
       else if (it >= sc.sweep) drawStevenIntro(v, st, this.match.player.name, it - sc.sweep, c.introSeconds);
     }
     if (this.stevenResult) {

@@ -643,6 +643,7 @@ export class MirrorMatch {
     m.stylerBreak = (mon: Mon) => net.cmd('stylerBreak', mon.id);
     m.snag = (i: number) => say('snag', i);
     m.stevenAnswer = (accept: boolean) => say('steven', accept ? 1 : 0);
+    m.stevenReady = () => say('steven', 2);
     // Kept locally at once (the server's next view agrees), so the prompt closes straight away.
     m.declineSnag = () => {
       seat().snagOffer = null;

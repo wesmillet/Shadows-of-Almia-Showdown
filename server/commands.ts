@@ -201,8 +201,13 @@ function command(m: Match, seat: Seat, c: CommandName, a: Arg[], flag: Flag): st
       m.declineSnag();
       return '';
     case 'steven':
-      // Only the winner Steven invited answers.
-      return seat.trainer === m.steven.who ? m.stevenAnswer(a[0] === 1) : '';
+      // Only the winner Steven invited answers (2: their screen is ready for the battle).
+      if (seat.trainer !== m.steven.who) return '';
+      if (a[0] === 2) {
+        m.stevenReady();
+        return '';
+      }
+      return m.stevenAnswer(a[0] === 1);
     case 'snag': {
       const i = int(a[0], 0, 11);
       return i === null ? '' : m.snag(i);

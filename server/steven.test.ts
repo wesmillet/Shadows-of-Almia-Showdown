@@ -7,7 +7,7 @@ import { Rng } from '../src/core/rng';
 import { LIMITED_FORM, STEVEN_TEAM, sceneSeconds, stevenConfig } from '../src/sim/steven';
 import type { Mon } from '../src/sim/entities';
 import type { BattleEvent } from '../src/sim/battle';
-import { SPECIES } from '../src/sim/data';
+import { CONFIG, SPECIES } from '../src/sim/data';
 import { lineBase, tierOf } from '../src/sim/starters';
 
 /** Each limited form's own move. */
@@ -42,6 +42,9 @@ describe('Steven', async () => {
     const battle = () => {
       accept();
       step(Math.ceil((stevenConfig().introSeconds + sceneSeconds().sweep) / 0.05) + 2);
+      // the challenger's screen has the stadium up and its introduction shown
+      m.stevenReady();
+      step(2);
     };
     return { m, p, step, events, arrive, accept, battle };
   };
@@ -126,6 +129,10 @@ describe('Steven', async () => {
     expect(host.mount ?? null).toBeNull();
     expect(st.contains(host.x, host.y)).toBe(true);
     step(Math.ceil((stevenConfig().introSeconds + sceneSeconds().sweep) / 0.05) + 2);
+    // The fight waits for the challenger's screen (a slow load costs no Pokémon)...
+    expect(m.steven.state).toBe('intro');
+    m.stevenReady();
+    step(2);
     expect(m.steven.state).toBe('battle');
     const d = m.playerDuel!;
     expect(d.stadium).toBe(true);
@@ -150,7 +157,16 @@ describe('Steven', async () => {
     expect(st.ox).toBeGreaterThanOrEqual(m.ground.cols);
   });
 
-  it('his ace, worn down to half, heals to full, changes form, grows and gets stronger', () => {
+  it('a screen that never says it is ready only delays the battle a little', () => {
+    const { m, step, accept } = won(5);
+    accept();
+    step(Math.ceil((stevenConfig().introSeconds + sceneSeconds().sweep + 9) / 0.05));
+    expect(m.steven.state).toBe('intro');
+    step(Math.ceil(1.5 / 0.05));
+    expect(m.steven.state).toBe('battle');
+  });
+
+  it('his ace, worn down to half, changes form and grows, keeping its share of HP (no free heal)', () => {
     const { m, step, battle } = won(7);
     battle();
     const host = m.steven.host!;
@@ -163,9 +179,9 @@ describe('Steven', async () => {
     // stepEvolutions runs for trainers in the match.
     for (let i = 0; i < 90; i++) (m as unknown as { stepEvolutions(dt: number): void }).stepEvolutions(0.05);
     expect(ace.dex).toBe(form);
-    expect(ace.hp).toBe(ace.maxHp);
+    expect(ace.hp / ace.maxHp).toBeCloseTo(0.45, 1);
     expect(ace.grown).toBeCloseTo(stevenConfig().transformScale, 1);
-    expect(ace.stats.atk).toBeGreaterThan(before.atk);
+    expect(ace.stats.atk).toBeGreaterThanOrEqual(before.atk);
     expect(ace.aceForm!.done).toBe(true);
     // in its form it knows its signature move
     expect(ace.moves[0]).toBe(SIGNATURE[form]);
@@ -205,7 +221,7 @@ describe('Steven', async () => {
     expect(m.seats[0]!.outcome).toBe('win');
     expect(m.over).toBe(true);
   });
-  it('his AI: Full Restores on a low Pokémon, never his ace', () => {
+  it('his AI plays fair: no Full Restores, and the dodge (with its cooldown) a player has', () => {
     const { m, step, battle } = won(13);
     battle();
     const host = m.steven.host!;
@@ -214,18 +230,29 @@ describe('Steven', async () => {
     step(30);
     const out = side.mon!;
     expect(out).toBeTruthy();
-    expect(out.aceForm).toBeFalsy();
-    const left = m.steven.restoresLeft;
-    expect(left).toBeGreaterThan(0);
+    expect(m.steven.restoresLeft).toBe(0);
     out.hp = Math.floor(out.maxHp * 0.1);
     step(2);
-    expect(out.hp).toBe(out.maxHp);
-    expect(m.steven.restoresLeft).toBe(left - 1);
-    // His ace is never restored.
-    const ace = m.steven.ace!;
-    const ai = m as unknown as { stevenBag(x: Mon, s: unknown): boolean };
-    ace.hp = 1;
-    expect(ai.stevenBag(ace, side)).toBe(false);
+    expect(out.hp).toBeLessThan(out.maxHp * 0.5);
+    // standing in a strong telegraph: no dodge before a reaction time, then one, then none till the cooldown is up
+    const foe = (side === d.a ? d.b : d.a).mon!;
+    const ai = m as unknown as { stevenDodge(x: Mon, f: Mon, a: unknown): boolean; casters: Mon[]; time: number };
+    out.hp = out.maxHp;
+    out.dodge = null;
+    out.dodgeCd = 0;
+    out.x = foe.x + 1.5;
+    out.y = foe.y;
+    foe.casting = { moveId: 'flamethrower', t: 1, targetX: out.x, targetY: out.y, targetId: out.id };
+    (m as unknown as { stevenStruckAt: Map<number, number> }).stevenStruckAt.clear();
+    out.casting = null;
+    ai.casters.length = 0;
+    ai.casters.push(foe);
+    const cfg = { react: 0.28, recover: 0.35, busy: [0.35, 0.55], grace: 1, lead: 0.35, switchCooldown: 9, fullRestores: 0, restoreAt: 0.25 };
+    expect(ai.stevenDodge(out, foe, cfg)).toBe(false);
+    expect(out.dodge).toBeFalsy();
+    (m as unknown as { time: number }).time += 0.3;
+    expect(ai.stevenDodge(out, foe, cfg)).toBe(true);
+    expect(out.dodgeCd).toBe(CONFIG.dodge.cooldown);
   });
 
   it('his AI switches out of a losing matchup (never into his ace)', () => {

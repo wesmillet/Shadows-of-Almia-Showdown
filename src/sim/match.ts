@@ -275,6 +275,11 @@ export class Match {
   stevenAnswer(accept: boolean): string {
     return this.steven.answer(accept);
   }
+
+  /** The challenger's screen is ready for Steven's battle to start (Steven.ready). */
+  stevenReady(): void {
+    this.steven.ready();
+  }
   /** Net items each trainer has taken out of their chest this match (by id), refunded if the match is called off. */
   private chestOut = new Map<Trainer, Map<string, number>>();
 
@@ -4457,43 +4462,44 @@ export class Match {
   }
 
   /**
-   * Steven's Pokémon: the sharpest AI in the game (src/sim/steven.ts StevenAi). On top of a
-   * legendary's phases (getting serious, enraged, faster cooldowns), it reads telegraphs and dashes
-   * out of nearly all of them, attacks the moment a ready move would land (quicker than any other
-   * trainer), aims ahead of a moving foe, switches out of a matchup it is losing, and Steven uses
-   * Full Restores on any but his ace.
+   * Steven's Pokémon: the smartest AI in the game, by the player's rules (src/sim/steven.ts
+   * StevenAi). No extra healing, no hidden stat boosts, and the same dodge as the player with the same
+   * cooldown. It reacts to a telegraph after a person's reaction time and only dodges a hit worth
+   * dodging (never in the follow-through of its own attack). It wins by reading the fight: it punishes a
+   * foe that is mid-move or has just used its dodge, baits a dodge out with a lesser move before its
+   * big one, aims ahead of a moving foe, keeps its range, switches out of a matchup it is losing and
+   * sends out the right Pokémon for what it faces.
    */
   private stepStevenMon(m: Mon, foe: Mon | null, dt: number): void {
     const ai = stevenAi();
-    const phase = this.legendPhase(m, dt);
     if (m.casting || incapable(m)) return;
     const side = this.duelSideOf(m);
     if (side && this.stevenBag(m, side.side)) return;
-    if (foe && !m.dodge && (m.dodgeCd ?? 0) <= 0 && this.inHostileTelegraph(m)) {
-      if (this.rng.chance(ai.dodge[phase] ?? 0.85)) {
-        // Away from the foe's line, to whichever side keeps it on the field.
-        const s = this.rng.chance(0.5) ? 1 : -1;
-        this.startDodge(m, -(foe.y - m.y) * s, (foe.x - m.x) * s);
-        m.dodgeCd = ai.dodgeCd[phase] ?? 0.6;
-        return;
-      }
-      m.dodgeCd = 0.3;
-    }
+    if (foe && this.stevenDodge(m, foe, ai)) return;
     if (!foe || foe.fainted || m.visual.scale < 1) {
       this.setMonWalking(m, false);
       return;
     }
     m.target = foe;
     if (side && this.stevenSwitch(m, foe, side.duel, side.side)) return;
-    const rush = phase === 2 && Math.sin(this.time * 0.9 + m.id) > 0.75;
     const plan = this.planMove(m, foe);
     const reach = plan >= 0 ? moveReach(move(m.moves[plan] as string)) : 4;
-    const speed = CONFIG.duel.monSpeed * (rush ? 1.3 : 1.0) * moveSpeed(m);
-    this.holdRange(m, foe, reach, dt, { speed, stepEvery: ([1.3, 1.0, 0.75] as const)[phase] as number, rush });
+    this.holdRange(m, foe, reach, dt, { speed: CONFIG.duel.monSpeed * moveSpeed(m), stepEvery: 1.0, rush: false });
     if (foe.outAt !== undefined && this.time - foe.outAt < ai.grace) return;
-    if (m.busy > 0) return;
-    const slot = this.battle.chooseMove(m, foe, true);
+    // An opening: the foe is committed to a move, or has just spent its dodge. Strike now.
+    const opening = !!foe.casting || (foe.dodgeCd ?? 0) > 0.6;
+    if (m.busy > (opening ? 0.2 : 0)) return;
+    let slot = this.battle.chooseMove(m, foe, true);
     if (slot < 0) return;
+    // Its big move (a long cooldown) is kept for an opening: while the foe can still dodge, a lesser
+    // ready move goes first, to draw the dodge out.
+    if (!opening && (move(m.moves[slot] as string).cooldown ?? 0) >= 4) {
+      const keep = m.cooldowns[slot] ?? 0;
+      m.cooldowns[slot] = 1;
+      const other = this.battle.chooseMove(m, foe, true);
+      m.cooldowns[slot] = keep;
+      if (other >= 0) slot = other;
+    }
     // Aimed where the foe is going (its last step's speed, a short way ahead).
     const vx = (foe.x - foe.px) / Math.max(dt, 1e-3);
     const vy = (foe.y - foe.py) / Math.max(dt, 1e-3);
@@ -4505,9 +4511,50 @@ export class Match {
       ? this.battle.castToward(m, slot, foe.x + vx * ahead, foe.y + vy * ahead, moveReach(def) + 1, foe) || this.battle.castAt(m, slot, this.mons(), 7)
       : this.battle.castAt(m, slot, this.mons(), 7);
     if (cast) {
-      const [lo, hi] = (ai.busy[phase] ?? [0.25, 0.45]) as number[];
-      m.busy = this.rng.range(lo as number, hi as number);
+      const [lo, hi] = ai.busy as number[];
+      m.busy = this.rng.range(lo ?? 0.35, hi ?? 0.55);
+      this.stevenStruckAt.set(m.id, this.time);
     }
+  }
+
+  /** When each of Steven's Pokémon last attacked, and the telegraph each is reacting to (since when). */
+  private stevenStruckAt = new Map<number, number>();
+  private stevenSaw = new Map<number, { caster: number; at: number }>();
+
+  /**
+   * A dodge the way a player would: a telegraph it is standing in, seen for a reaction time, from a
+   * hit worth dodging (a strong move, a super effective one, or any hit when it is low), with time
+   * left to get clear. The dodge and its cooldown are the player's (startDodge, CONFIG.dodge).
+   */
+  private stevenDodge(m: Mon, foe: Mon, ai: ReturnType<typeof stevenAi>): boolean {
+    let threat: { o: Mon; def: MoveDef; left: number } | null = null;
+    for (const o of this.casters) {
+      if (!o.casting || o === m || !this.battle.isEnemy(o, m)) continue;
+      const def = move(o.casting.moveId);
+      if (!areaContains(makeArea(def, o, o.casting.targetX, o.casting.targetY), m.x, m.y, hitPad(m.species))) continue;
+      threat = { o, def, left: o.casting.t };
+      break;
+    }
+    if (!threat) {
+      this.stevenSaw.delete(m.id);
+      return false;
+    }
+    const seen = this.stevenSaw.get(m.id);
+    if (!seen || seen.caster !== threat.o.id) {
+      this.stevenSaw.set(m.id, { caster: threat.o.id, at: this.time });
+      return false;
+    }
+    if (m.dodge || (m.dodgeCd ?? 0) > 0) return false;
+    if (this.time - seen.at < ai.react) return false;
+    if (this.time - (this.stevenStruckAt.get(m.id) ?? -99) < ai.recover) return false;
+    const eff = effectiveness(threat.def.type, m.species.types);
+    const worth = threat.def.power >= 70 || eff >= 2 || m.hp < m.maxHp * 0.35;
+    if (!worth || threat.def.category === 'status') return false;
+    // Away from the foe's line, to whichever side keeps it on the field.
+    const s = this.rng.chance(0.5) ? 1 : -1;
+    this.startDodge(m, -(foe.y - m.y) * s, (foe.x - m.x) * s);
+    this.stevenSaw.delete(m.id);
+    return true;
   }
 
   /** The duel a battling Pokémon is out in, and its side. */
@@ -4609,14 +4656,15 @@ export class Match {
     this.stepStevenMon(m, foe, dt);
   }
 
-  /** The limited form change lands (stepEvolutions): full HP, stronger, cured. */
+  /** The limited form change lands (stepEvolutions): its new form's stats and moves, the same share of HP. */
   private finishFormChange(m: Mon): void {
     const c = stevenConfig();
     const k = c.transformStats;
     m.stats = { ...m.stats, atk: Math.round(m.stats.atk * k), def: Math.round(m.stats.def * k), spa: Math.round(m.stats.spa * k), spd: Math.round(m.stats.spd * k), spe: Math.round(m.stats.spe * k) };
+    // It keeps the share of HP it had (no free heal: Steven's Pokémon play by the player's rules).
+    const share = m.maxHp > 0 ? m.hp / m.maxHp : 1;
     m.maxHp = Math.round(m.stats.hp * k);
-    m.hp = m.maxHp;
-    this.battle.cureStatus(m);
+    m.hp = Math.max(1, Math.round(m.maxHp * share));
     m.stages = { atk: 0, def: 0, spe: 0 };
     m.legendPhase = 0;
     // The form's own moves, its signature move first (data/species.json: its learnset opens with it).

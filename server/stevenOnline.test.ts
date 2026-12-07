@@ -38,6 +38,10 @@ describe('Steven online', async () => {
     run(sceneSeconds().depart + 0.2);
     expect(m.steven.state).toBe('intro');
     run(stevenConfig().introSeconds + sceneSeconds().sweep + 0.5);
+    // the fight waits for the challenger's screen to say it is ready (a command, like the answer)
+    expect(m.steven.state).toBe('intro');
+    room.receive('u1', { t: 'cmd', c: 'steven', a: [2], n: 2 } as never);
+    run(0.2);
     expect(m.steven.state).toBe('battle');
     for (const x of m.steven.host!.party) {
       x.hp = 0;

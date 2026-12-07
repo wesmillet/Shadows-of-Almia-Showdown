@@ -37,17 +37,23 @@ export const LIMITED_FORM: Record<string, string> = {
 
 export type StevenState = 'none' | 'arrive' | 'invite' | 'depart' | 'leave' | 'intro' | 'battle' | 'outro' | 'done';
 
+/** Seconds past its introduction the battle waits for a challenger's screen still loading (Steven.ready). */
+const READY_WAIT = 10;
+
 /** The states in which his scene on the island plays (the winner is held, the screen goes cinematic). */
 export const STEVEN_SCENE: ReadonlySet<StevenState> = new Set(['arrive', 'invite', 'depart', 'leave']);
 
-/** His battle AI (Match.stepStevenMon), sharper than any other trainer's. */
+/**
+ * His battle AI (Match.stepStevenMon): smarter, not stronger. His Pokémon play by the player's rules
+ * (the same dodge and its cooldown, no extra healing, no hidden boosts) and win by reading the fight.
+ */
 export interface StevenAi {
-  /** Chance to dash out of a telegraph, by phase (HP above 2/3, above 1/3, below). */
-  dodge: number[];
-  /** Seconds before it can dash again, by phase. */
-  dodgeCd: number[];
-  /** Seconds between moves, [min, max] by phase (other trainers: 0.2 to 0.4 at best). */
-  busy: number[][];
+  /** Seconds a telegraph must have been showing before it reacts to it (a person's reaction time). */
+  react: number;
+  /** Seconds after its own strike before it can dodge (no attacking and dodging at once). */
+  recover: number;
+  /** Seconds between moves, [min, max]. */
+  busy: number[];
   /** Seconds a foe just sent out is left alone (other trainers wait duel.sendOutGrace). */
   grace: number;
   /** How far ahead (seconds, at most) he aims at a moving foe. */
@@ -88,13 +94,13 @@ export interface StevenConfig {
 }
 
 const AI_DEFAULTS: StevenAi = {
-  dodge: [0.55, 0.65, 0.8],
-  dodgeCd: [1.0, 0.8, 0.6],
-  busy: [[0.45, 0.75], [0.35, 0.65], [0.25, 0.5]],
+  react: 0.28,
+  recover: 0.35,
+  busy: [0.35, 0.55],
   grace: 1.0,
   lead: 0.35,
   switchCooldown: 12,
-  fullRestores: 1,
+  fullRestores: 0,
   restoreAt: 0.25,
 };
 
@@ -433,6 +439,16 @@ export class StevenChallenge {
     this.glide(sx, sy, CONFIG.riding.flyLift + 2.2 * e);
   }
 
+  /**
+   * The challenger's screen has the stadium up and its introduction played: the battle can start. Until
+   * it says so (a slow connection still loading), the fight waits, up to READY_WAIT seconds more, so
+   * nobody's first Pokémon is beaten while their screen is still white.
+   */
+  ready(): void {
+    if (this.state === 'intro') this.challengerReady = true;
+  }
+  private challengerReady = false;
+
   /** The winner's answer (Space or the button: yes; Esc: no). Unanswered, the invitation is accepted. */
   answer(accept: boolean): string {
     if (this.state !== 'invite') return '';
@@ -486,7 +502,8 @@ export class StevenChallenge {
     } else if (this.state === 'intro') {
       // Both walk to their ends of the field while the screen introduces him.
       this.holdSpots();
-      if (this.t >= c.introSeconds + sceneSeconds().sweep) this.startBattle();
+      const due = c.introSeconds + sceneSeconds().sweep;
+      if (this.t >= due && (this.challengerReady || this.t >= due + READY_WAIT)) this.startBattle();
     } else if (this.state === 'battle') {
       const d = this.duel;
       if (!d || d.state === 'over') this.onDuelEnd(d?.winner ?? null);
@@ -537,6 +554,7 @@ export class StevenChallenge {
 
   /** Accepted: off to the stadium. */
   private begin(): void {
+    this.challengerReady = false;
     const m = this.m;
     const p = this.who as Trainer;
     const st = m.stadium;
